@@ -1,0 +1,9 @@
+{
+  "note": "仕事の対象のリポジトリ。それぞれこのリポジトリの隣（../<名前>）に clone して置く。branch はふだんいるブランチ（pull-all.sh がそこへ戻してから pull する）",
+  "repos": {
+    "example-app": {
+      "url": "https://github.com/<組織>/example-app.git",
+      "branch": "main"
+    }
+  }
+}

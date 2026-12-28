@@ -1,0 +1,58 @@
+{
+  "language": "japanese",
+  "env": {
+    "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "200000"
+  },
+  "permissions": {
+    "additionalDirectories": [".."],
+    "allow": [],
+    "deny": ["Bash(gh pr merge * --admin*)"]
+  },
+  "cleanupPeriodDays": 365,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__claude-in-chrome__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v bun >/dev/null || exit 0; bun \"$CLAUDE_PROJECT_DIR/bridge/tools/chrome-lock.ts\"",
+            "timeout": 9000
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/repo-hook.sh pre-push",
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v bun >/dev/null || exit 0; bun \"$CLAUDE_PROJECT_DIR/bridge/tools/lint-hook.ts\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/repo-hook.sh post-edit",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

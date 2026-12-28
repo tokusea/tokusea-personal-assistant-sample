@@ -1,0 +1,23 @@
+{
+  "name": "tokusea-personal-assistant-sample",
+  "module": "main.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "bun check",
+    "lint": "cd .. && bun bridge/node_modules/@biomejs/biome/bin/biome check --write . && bun bridge/node_modules/markdownlint-cli2/markdownlint-cli2-bin.mjs --fix \"**/*.md\""
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.6",
+    "@types/bun": "latest",
+    "markdownlint-cli2": "^0.24.0"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@ngrok/ngrok": "^1.8.1",
+    "@slack/bolt": "^5.1.0"
+  }
+}

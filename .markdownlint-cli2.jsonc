@@ -1,0 +1,13 @@
+{
+  // 日本語の文書なので、行の長さなど合わないルールは切る
+  "config": {
+    "default": true,
+    "MD013": false, // 行の長さ
+    "MD033": false, // HTML タグ
+    "MD041": false, // 1行目が見出し
+    "MD040": false, // コードブロックの言語指定
+    "MD007": { "indent": 4 }, // リストの入れ子は空白4つ（Obsidian・VSCode と揃える）
+    "MD024": { "siblings_only": true } // 同じ見出し（親が違えば可）
+  },
+  "ignores": [".claude/skills/**", "**/node_modules/**"]
+}

@@ -1,0 +1,17 @@
+[
+  {
+    "name": "secretary/usage-report",
+    "about": "Claude の利用状況（利用率・その日の費用）を投稿する",
+    "command": ["bun", "graph-and-loops/secretary/usage-report/run.ts"],
+    "window": ["22:00", "22:05"]
+  },
+  {
+    "name": "secretary/daily",
+    "about": "夜のループ。その日のログを daily/ に書き、people/・memory/・thoughts/ を育て、記録どうしの食い違いを点検して直す（流れは secretary/daily/graph.yml）",
+    "prompt": "graph-and-loops/secretary/daily/手順.md を読んで、その手順で今日の daily を書き、people とメモリを更新して点検して",
+    "window": ["23:30", "23:45"],
+    "top": true,
+    "title": "📓 {date} の振り返り",
+    "enabled": false
+  }
+]

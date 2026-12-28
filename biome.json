@@ -1,0 +1,44 @@
+{
+  "$schema": "./bridge/node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "**/*.ts",
+      "**/*.json",
+      "**/*.html",
+      "!.claude/skills",
+      "!**/node_modules",
+      "!bridge/threads.json",
+      "!bridge/.run",
+      "!graph-and-loops/**/data",
+      "!.obsidian"
+    ],
+    "maxSize": 33554432
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded",
+      "arrowParentheses": "asNeeded"
+    }
+  },
+  "linter": {
+    "rules": {
+      "suspicious": {
+        "noExplicitAny": "off"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
+      }
+    }
+  },
+  "html": {
+    "formatter": {
+      "enabled": true
+    }
+  }
+}

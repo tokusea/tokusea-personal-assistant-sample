@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+node_modules/
+
+# bridge の秘密情報と実行時の状態（コミットしない）
+bridge/.env
+bridge/threads.json
+bridge/.run/
+
+# 定期実行のジョブが手元に置く作業データ
+graph-and-loops/**/data/
+
+# 会議の音声（meetings/ には書き起こしだけを入れる）
+meetings/**/*.m4a
+meetings/**/*.mp4
+meetings/**/*.wav
