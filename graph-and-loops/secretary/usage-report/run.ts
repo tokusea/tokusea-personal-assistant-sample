@@ -15,7 +15,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { notifyChannel, SLACK_BOT_TOKEN } from '../../../bridge/config.ts'
-import { ACCOUNTS, type Account, accountEnv } from '../../../bridge/core/accounts.ts'
 import {
   type LimitInfo,
   type LimitWindow,
@@ -35,7 +34,6 @@ type Rec = {
   t: string
   kind: 'limit' | 'turn'
   key: string
-  account?: string
   status?: string
   type?: string
   windows?: Record<string, LimitWindow>
@@ -77,10 +75,10 @@ if (existsSync(USAGE_FILE)) {
 
 // ---------- current state: one tiny call ----------
 
-async function probe(account: Account): Promise<Record<string, LimitWindow> | undefined> {
+async function probe(): Promise<Record<string, LimitWindow> | undefined> {
   const dir = mkdtempSync(join(tmpdir(), 'usage-probe-')) // no CLAUDE.md to load
   try {
-    const env = accountEnv(account, process.env)
+    const env = { ...process.env }
     for (const k of Object.keys(env)) if (k.startsWith('SLACK_')) delete env[k]
     const p = Bun.spawn(
       [
@@ -114,9 +112,8 @@ async function probe(account: Account): Promise<Record<string, LimitWindow> | un
   return undefined
 }
 
-const nameOf = (r: Rec) => r.account ?? ACCOUNTS[0]!.name
-const lastWindows = (a: Account) => [...recs].reverse().find(r => r.kind === 'limit' && nameOf(r) === a.name)?.windows
-const now = await Promise.all(ACCOUNTS.map(async a => ({ a, windows: (await probe(a)) ?? lastWindows(a) })))
+const lastWindows = () => [...recs].reverse().find(r => r.kind === 'limit')?.windows
+const now = (await probe()) ?? lastWindows()
 
 // ---------- labels for threads ----------
 
@@ -138,20 +135,17 @@ function label(key: string): string {
 
 // Kept to a few lines on purpose (the user asked for a short report).
 const nowSec = Date.now() / 1000
-const rateOf = (windows: Record<string, LimitWindow> | undefined) => {
-  const rate: string[] = []
-  for (const [name, w] of Object.entries(windows ?? {})) {
-    let x = `${windowLabel(name)} ${pct(w.utilization)}`
-    // Pace over the 7-day window: utilization so far ÷ time elapsed × whole window.
-    if (name === 'seven_day' && w.resetsAt) {
-      const elapsed = 7 * 86400 - (w.resetsAt - nowSec)
-      const proj =
-        w.utilization !== undefined && elapsed > 86400 ? `見込み ${pct((w.utilization * 7 * 86400) / elapsed)}・` : ''
-      x += `（${proj}${resetText(w.resetsAt)} リセット）`
-    }
-    rate.push(x)
+const rate: string[] = []
+for (const [name, w] of Object.entries(now ?? {})) {
+  let x = `${windowLabel(name)} ${pct(w.utilization)}`
+  // Pace over the 7-day window: utilization so far ÷ time elapsed × whole window.
+  if (name === 'seven_day' && w.resetsAt) {
+    const elapsed = 7 * 86400 - (w.resetsAt - nowSec)
+    const proj =
+      w.utilization !== undefined && elapsed > 86400 ? `見込み ${pct((w.utilization * 7 * 86400) / elapsed)}・` : ''
+    x += `（${proj}${resetText(w.resetsAt)} リセット）`
   }
-  return rate.length ? rate.join('・') : '取れず'
+  rate.push(x)
 }
 
 const limits = recs.filter(r => r.kind === 'limit')
@@ -164,7 +158,7 @@ for (const r of turns) byKey.set(r.key, (byKey.get(r.key) ?? 0) + (r.cost ?? 0))
 const total = turns.reduce((s, r) => s + (r.cost ?? 0), 0)
 
 const lines: string[] = [`📊 Claude 利用状況（${today}）`]
-for (const { a, windows } of now) lines.push(`- 利用率${now.length > 1 ? ` ${a.label}` : ''}：${rateOf(windows)}`)
+lines.push(`- 利用率：${rate.length ? rate.join('・') : '取れず'}`)
 const hitText = hits.length ? `上限到達 ${hits.length}回` : '上限到達なし'
 const peakText = peak5 < 0 ? '?' : pct(peak5)
 lines.push(`- 今日：ピーク ${peakText}・${hitText}・${byKey.size}スレッド ${turns.length}回・$${Math.round(total)}`)

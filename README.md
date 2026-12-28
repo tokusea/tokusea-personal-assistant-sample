@@ -1,6 +1,6 @@
 # tokusea-personal-assistant-sample
 
-Slack で話しかけると、手元の Mac の Claude Code が仕事をする「常駐エージェント」の見本です。ふだん使っているものから、基盤の部分だけを取り出しました。
+Slack や LINE で話しかけると、手元の Mac の Claude Code が仕事をする「常駐エージェント」の見本です。ふだん使っているものから、基盤の部分だけを取り出しました。
 
 頼まれたことをするだけでなく、決めた時刻に自分で動き、結果を採点して次の手を変え、人・会社・考えを覚えていきます。Claude のサブスク（Pro/Max）でログインした、ふつうの `claude` をそのまま使います。
 
@@ -9,7 +9,9 @@ Slack で話しかけると、手元の Mac の Claude Code が仕事をする�
 ```mermaid
 flowchart LR
     you(["あなた"]) <-->|"DM・メンション"| slack["Slack のスレッド"]
+    you <-->|"トーク"| line["LINE 公式アカウント"]
     slack <--> bridge["bridge<br/>Mac に常駐"]
+    line <--> bridge
     clock["定期実行<br/>graph-and-loops"] --> bridge
     bridge <-->|"スレッドごとに1つ"| claude["Claude Code"]
     claude <--> memory[("記録<br/>memory・people・thoughts など")]
@@ -22,6 +24,7 @@ flowchart LR
 | | できること | 置き場 |
 | --- | --- | --- |
 | 💬 | Slack のスレッドで仕事を頼む。続きは同じスレッドに書くだけ | `bridge/` |
+| 📱 | 外出先から LINE で頼む。写真やファイルも送れる（任意） | `bridge/line/` |
 | ⏰ | 決めた時刻に自分で動き、結果を Slack に出す | `graph-and-loops/` |
 | 🔁 | 事業の数字を見て施策を進め、別のエージェントが採点し、次の手を変える | `graph-and-loops/` |
 | 🧠 | 好み・決めたこと・人・会社・考えを、Git のファイルとして覚える | `memory/` など |
@@ -80,6 +83,19 @@ my-agent     PR を出しました。https://github.com/…
 5. `graph-and-loops/sample-business/` を写して、自分の事業のグラフを1枚作る（見本は消してよい）
 6. `.claude/settings.json` の `permissions`（自動で許可したいコマンド）
 
+### LINE でも使えるようにする（任意）
+
+先に Slack の設定を済ませてください（定期実行の投稿や、実行の許可ボタンは Slack に出ます）。
+
+1. [LINE Official Account Manager](https://manager.line.biz/) で自分用の公式アカウントを作り、設定の「Messaging API」で利用を始める。応答メッセージはオフ、Webhook はオンにする
+2. [LINE Developers](https://developers.line.biz/console/) でそのチャネルを開き、チャネル ID とチャネルシークレットを `.env` の `LINE_CHANNEL_ID`・`LINE_CHANNEL_SECRET` に書く（アクセストークンは bridge が自動で取るので要らない）
+3. [ngrok](https://dashboard.ngrok.com/) で authtoken と固定ドメインを用意し、`NGROK_AUTHTOKEN`・`NGROK_DOMAIN`（`https://` は付けない）に書く
+4. bridge を再起動し、LINE Developers の Webhook URL に `https://<NGROK_DOMAIN>/line/webhook` を入れて「検証」を押す
+5. 公式アカウントを友だち追加して何か送る。まだ登録していない人なので返事は来ず、userId が `bridge/.run/line-unknown.json` に残る
+6. その userId を `LINE_ALLOWED_USERS` に書いて、もう一度再起動する。次からは返事が来る
+
+グループでも使うなら、公式アカウントのグループ参加を許可して招待し、bridge のログに出る `joined group C...` の ID を `LINE_OPEN_GROUPS` に書きます。そのグループではメンバーの誰がメンションしても動くので、信頼できる人とのグループだけにしてください。
+
 ### チャンネルごとに別の場所で動かす（任意）
 
 チームで使うチャンネルなど、自分の記録を見せずに動かしたいときに使います。
@@ -98,6 +114,7 @@ my-agent     PR を出しました。https://github.com/…
 - ファイルを添付すると、bridge が `bridge/.run/files/<メッセージの時刻>/` に保存し、その場所をメッセージに添えてセッションに渡す（200MB まで。30日で消える）
 - ツール実行の許可が必要になると、スレッドに「許可／拒否」ボタンが届く（`yes abcde` と返信しても可）
 - 動いている作業を止めるときは、⏳ に付く「止める」ボタンを押すか、そのスレッドに「止めて」（`停止`・`stop` なども可）とだけ書く。セッションは残るので、次に書けば続きから再開する
+- LINE：そのまま話しかける（グループではメンションする）。「リセット」で新しい会話、「止めて」で停止。写真・ファイルも送れる。許可ボタンは出ないので、許可の要る操作は断られる。使う操作は先に `.claude/settings.json` で許可しておくか、Slack で頼む
 - 様子を見る: `my-agent attach`（bridge のログが見える。抜けるのは `Ctrl-b d`）
 - 再起動: `my-agent`（止める → 起動） / `my-agent -a`（起動後そのまま tmux につなぐ）
 - 作業が終わってから再起動: `bridge/restart-when-idle.sh`（bridge の下の `claude -p` がなくなるまで待ってから再起動。最大2時間）。Slack から動くセッションは、bridge を変えたらこれを使う
@@ -211,7 +228,7 @@ sequenceDiagram
 - スレッド同士は並行して動きます。同じスレッドのメッセージは1件ずつ順番に流します
 - Chrome の同じサイトは、1つのセッションしか同時に操作できません（違うサイトなら並べて動けます）。Chrome のツールを使う直前に、フック（`bridge/tools/chrome-lock.ts`）が bridge に順番を取りにいき、別のスレッドが同じサイトを使っていれば、その返答が終わるまで待ちます
 - セッションには MCP サーバー（`bridge/tools/worker-mcp.ts`）が付き、`mcp__slack__reply`（途中経過）・`send_file`（ファイル）・`ask_bot`（別の Slack ボットに頼む）が使えます
-- LINE 公式アカウントからも話しかけられます（任意。`bridge/line/`、`.env` の `LINE_*`。webhook は ngrok で公開）
+- LINE のトークも同じ仕組みで動きます。受け口（webhook）は bridge が ngrok で公開し、LINE の署名が合うものだけを受け取ります
 
 ## 構成
 
@@ -227,8 +244,7 @@ tokusea-personal-assistant-sample/
 ├── bridge/            ← Slack とつなぐコード（start.sh, restart.sh, .env）
 │   ├── main.ts        ← 入口。下の部品をつなぐ
 │   ├── config.ts      ← パスと .env の設定
-│   ├── accounts.json  ← 使う Claude のアカウント（ふだんは1つ）
-│   ├── core/          ← セッション（スレッドごとの claude -p）、アカウントの選び方、Chrome の順番、利用上限の記録、ローカル API
+│   ├── core/          ← セッション（スレッドごとの claude -p）、Chrome の順番、利用上限の記録、ローカル API
 │   ├── slack/         ← Slack アプリ：受信、投稿、許可ボタン、チャンネルの記録、添付ファイル、別ボットへの依頼
 │   ├── line/          ← LINE 公式アカウントからの入口（任意）
 │   ├── triggers/      ← 人が書き込まなくても仕事を始めるもの（定期実行）
@@ -249,8 +265,7 @@ tokusea-personal-assistant-sample/
 
 - bridge は、セッションごとの利用上限の状態（5時間枠・7日枠の利用率とリセット時刻）と、トークン数・API 換算の金額を `bridge/.run/usage.jsonl` に残します（90日で消える）
 - 5時間枠が 80%、7日枠が 50%・80% を超えたとき、または上限に当たったときは、`graph-and-loops/_config.json` の `channel` に知らせます
-- 自分の Claude アカウントが2つあるなら、`bridge/accounts.json` に足すと、余裕のある方で始め、上限に当たったらもう片方で続けます（例：`{ "name": "2つ目", "label": "2つ目", "dir": "~/.claude-2", "connectors": false }`。`connectors: false` は claude.ai の連携を使わない印）。`CLAUDE_CONFIG_DIR=~/.claude-2 claude` でログインとこのリポジトリの「信頼」を済ませ、`~/.claude-2/projects` を `~/.claude/projects` へのリンクにして会話を共有します
-- どのアカウントも上限で止まったターンは、リセットの2分後に同じセッションで自動で続けます（続けて3回当たったらやめる）
+- 上限に当たって止まったターンは、リセットの2分後に同じセッションで自動で続けます（続けて3回当たったらやめる）
 - 手で見るときは `bun graph-and-loops/secretary/usage-report/run.ts --dry-run`
 
 ## lint
@@ -261,6 +276,8 @@ tokusea-personal-assistant-sample/
 ## 注意
 
 - `SLACK_ALLOWED_USERS` に入っていないユーザーのメッセージは無視されます。自分だけにしてください（サブスクの認証情報を他人に使わせるのは規約違反になり得ます）
+- `LINE_ALLOWED_USERS` も自分だけにしてください。エージェントが LINE に送るファイルのリンクは、URL を知っていれば7日間だれでも開けます
+- LINE の返答は push メッセージで送るので、LINE のプランの通数を使います
 - 許可リストのユーザーは誰でもツール実行を承認できます
 - `SLACK_OPEN_CHANNELS` に入れたチャンネルでは、許可リストのユーザーの投稿はメンションなしでも全部反応します
 - `SLACK_PUBLIC_CHANNELS` に入れたチャンネルでは、許可リスト外の人の投稿にも反応します（@メンションか、セッションのあるスレッドへの返信）。本文の頭に依頼した人の名前が付きます。ツール実行の承認は許可リストの人だけです
@@ -269,3 +286,7 @@ tokusea-personal-assistant-sample/
 - bridge を再起動すると、そのとき走っているセッションも止まります（同じスレッドに書けば続きから再開できます）
 - 仕事のリポジトリのフック（`.claude/settings.json`）は効きません（`pre-push.sh`・`post-edit.sh` だけ `.claude/hooks/repo-hook.sh` が呼ぶ）
 - `bridge/.env` には秘密情報が入るので commit しないこと（`.gitignore` 済み）。このリポジトリには会議や人の記録がたまるので、private にしてください
+
+## ライセンス
+
+[MIT](LICENSE)

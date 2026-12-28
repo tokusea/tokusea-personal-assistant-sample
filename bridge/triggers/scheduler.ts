@@ -17,7 +17,6 @@
 
 import { writeFileSync } from 'node:fs'
 import { ROOT_DIR, readJson } from '../config.ts'
-import { ACCOUNTS, accountEnv, pickAccount } from '../core/accounts.ts'
 import { forgetThread, markScheduled, moveThread, send, setPoster, type TurnResult } from '../core/sessions.ts'
 import { parseKey, threadKey } from '../core/thread-key.ts'
 import { dropUploads, flushUploads, holdUploads, postText, postTop } from '../slack/app.ts'
@@ -268,10 +267,7 @@ async function runCommand(conf: JobsConfig, job: Job) {
   console.error(`[scheduler] ${job.name}: start ${job.command!.join(' ')}`)
   const started = Date.now()
   record(job.name, { start: started })
-  // スクリプトの中で呼ぶ claude も、余裕があるアカウントで動かす
-  const account = pickAccount() ?? ACCOUNTS[0]!
-  const env = accountEnv(account, process.env)
-  const proc = Bun.spawn(job.command!, { cwd: ROOT_DIR, env, stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn(job.command!, { cwd: ROOT_DIR, stdout: 'pipe', stderr: 'pipe' })
   const limit = job.timeout ?? DEFAULT_TIMEOUT_MIN
   let timedOut = false
   const timer = limit

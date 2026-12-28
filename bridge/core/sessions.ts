@@ -4,7 +4,7 @@
  * メッセージ1件ごとに `claude -p` を1回動かす（新しいスレッドは --session-id、続きは --resume）。
  * 最後の返答をスレッドに投稿する。場所はリポジトリのルートで、workspaces.json にあるチャンネルはその dir。
  * スレッド同士は並行、同じスレッドの中は1件ずつ。ターンが終わったら Chrome のロック（サイトごと）を離す。
- * 利用上限で止まったターンは、空いている別のアカウント（accounts.ts）ですぐ続ける。どれも空いていなければ、リセットのあとに同じセッションで自動で続ける（.run/resume.json。bridge を再起動しても残る）。
+ * 利用上限で止まったターンは、リセットのあとに同じセッションで自動で続ける（.run/resume.json。bridge を再起動しても残る）。
  * Slack は知らない：始める側（slack/inbound.ts、triggers/）が send() を呼び、返答は hooks.post（setPoster で差し替えたキーはそちら）で出す。
  */
 
@@ -14,7 +14,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { BRIDGE_DIR, ROOT_DIR, RUN_DIR, readJson, THREADS_FILE, workspaceFor } from '../config.ts'
-import { ACCOUNTS, type Account, accountEnv, linkedAccount, noteLimit, pickAccount } from './accounts.ts'
 import { CHROME_HOOK_TIMEOUT_S, releaseChrome } from './chrome.ts'
 import { parseKey } from './thread-key.ts'
 import { type LimitInfo, recordLimit, recordTurn, resetText, windowLabel, windowsOf } from './usage.ts'
@@ -27,15 +26,7 @@ const KEEP_DAYS = 365 // .claude/settings.json の cleanupPeriodDays と揃え�
 
 // cwd：workspaces.json のチャンネルのスレッドだけ。--resume で同じ場所を使うため、スレッドの間は変えない
 // scheduled：定期実行のスレッド（親の投稿のスタンプを、印で終わったターンで付け替える）
-// account：最後に動かした Claude のアカウント（accounts.json の name）
-type ThreadEntry = {
-  session_id: string
-  started: boolean
-  updated: string
-  cwd?: string
-  scheduled?: boolean
-  account?: string
-}
+type ThreadEntry = { session_id: string; started: boolean; updated: string; cwd?: string; scheduled?: boolean }
 const threads: Record<string, ThreadEntry> = readJson(THREADS_FILE, {})
 {
   const cutoff = Date.now() - KEEP_DAYS * 86400_000
@@ -122,10 +113,6 @@ const RESUME_DELAY_MS = 2 * 60_000 // リセットちょうどだと弾かれる
 const RESUME_MAX = 3 // 続けて上限に当たったら、ここで諦める
 const RESUME_TEXT =
   '（利用上限のリセットを待って、bridge が自動で再開しました）上限で止まったところから続けてください。止まる前の依頼がもう終わっていれば、その旨を短く返してください。'
-const SWITCH_TEXT =
-  '（利用上限に当たったので、bridge が別の Claude アカウントに切り替えて自動で続けました）上限で止まったところから続けてください。止まる前の依頼がもう終わっていれば、その旨を短く返してください。'
-const HANDOFF_TEXT =
-  '（連携の使える Claude アカウントに、bridge が切り替えて自動で続けました）Gmail・カレンダー・ドライブなどの連携が使えます。直前の依頼を、止まったところから続けてください。'
 type Resume = { at: number; resetsAt: number; tries: number }
 const loadResumes = () => readJson<Record<string, Resume>>(RESUME_FILE, {})
 const saveResumes = (r: Record<string, Resume>) => writeFileSync(RESUME_FILE, JSON.stringify(r, null, 2))
@@ -237,7 +224,7 @@ export function whenIdle(key: string): Promise<void> {
   return queues.get(key) ?? Promise.resolve()
 }
 
-function sessionEnv(key: string, account: Account): NodeJS.ProcessEnv {
+function sessionEnv(key: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) {
     // Slack のトークンと、外側の Claude Code の印は渡さない
@@ -247,18 +234,10 @@ function sessionEnv(key: string, account: Account): NodeJS.ProcessEnv {
   env.BRIDGE_URL = hooks.bridgeUrl
   env.BRIDGE_TOKEN = hooks.bridgeToken
   env.THREAD_KEY = key
-  return accountEnv(account, env)
+  return env
 }
 
-const noConnectorsRule = () =>
-  `このセッションは今、claude.ai の連携（Gmail・カレンダー・ドライブ・スプレッドシートなど、名前が mcp__claude_ai_ で始まるツール）のない Claude アカウントで動いている。依頼にそれが要ると分かったら、Chrome などほかの手段で代わりをせず、使えないと説明もせず、すぐ返答を \`${HANDOFF_MARK}\` の一行だけにして終える（bridge が連携のあるアカウントに切り替え、同じ会話の続きから動かす）。要らない依頼は、ふつうに進める`
-
-function systemPrompt(key: string, workspace: boolean, account: Account): string {
-  const base = basePrompt(key, workspace)
-  return account.connectors ? base : `${base}\n\n${noConnectorsRule()}`
-}
-
-function basePrompt(key: string, workspace: boolean): string {
+function systemPrompt(key: string, workspace: boolean): string {
   const { chat_id, thread_ts } = parseKey(key)
   // Slack での決まりは CLAUDE.md にある。ここではスレッドの識別と、結果の印の決まりだけ足す
   const id =
@@ -282,7 +261,7 @@ function basePrompt(key: string, workspace: boolean): string {
  * このリポジトリとほかのセッションのログを読ませない deny。Bash で回り道されたら防げない。
  */
 function workspaceSettings() {
-  const hidden = [`/${ROOT_DIR}/**`, '~/.claude/projects/**', '~/.claude-2/projects/**']
+  const hidden = [`/${ROOT_DIR}/**`, '~/.claude/projects/**']
   return {
     hooks: {
       PreToolUse: [
@@ -299,12 +278,7 @@ function workspaceSettings() {
       ],
     },
     permissions: {
-      deny: [
-        ...hidden.flatMap(p => [`Read(${p})`, `Edit(${p})`]),
-        `Bash(*${ROOT_DIR}*)`,
-        'Bash(*.claude/projects*)',
-        'Bash(*.claude-2*)',
-      ],
+      deny: [...hidden.flatMap(p => [`Read(${p})`, `Edit(${p})`]), `Bash(*${ROOT_DIR}*)`, 'Bash(*.claude/projects*)'],
     },
   }
 }
@@ -336,12 +310,6 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
   const entry = threads[key]!
   const cwd = entry.cwd ?? ROOT_DIR
   if (!entry.started) await pull(cwd)
-  // どれも上限なら今のアカウントで動かし、上限の返事を受けて再開を予約する
-  const account =
-    pickAccount(entry.account ?? (entry.started ? ACCOUNTS[0]!.name : undefined)) ??
-    ACCOUNTS.find(a => a.name === entry.account) ??
-    ACCOUNTS[0]!
-  entry.account = account.name
 
   const args = [
     '-p',
@@ -355,7 +323,7 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
     '--permission-prompt-tool',
     'mcp__slack__approve',
     '--append-system-prompt',
-    systemPrompt(key, !!entry.cwd, account),
+    systemPrompt(key, !!entry.cwd),
     ...(entry.cwd ? ['--settings', WORKSPACE_SETTINGS] : []),
     ...(entry.started ? ['--resume', entry.session_id] : ['--session-id', entry.session_id]),
     '--chrome',
@@ -367,19 +335,16 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
     text,
   ]
 
-  console.error(
-    `[sessions] run ${key} (${entry.started ? 'resume' : 'new'} ${entry.session_id}) in ${cwd} [${account.name}]`,
-  )
+  console.error(`[sessions] run ${key} (${entry.started ? 'resume' : 'new'} ${entry.session_id}) in ${cwd}`)
   // stream-json のうち、利用上限のイベント（usage.ts）と result だけ使う。
   // 1つのプロセスで result が2回以上出たら（バックグラウンドの作業の通知で続いたときなど）、前の result はその場で投稿し、最後の result をこのあと扱う
   let result: any
   let limitHit: { name: string; resetsAt?: number } | undefined
   let earlier: Promise<void> = Promise.resolve()
-  let handoff = false // 連携が要ると返した
   stopped.delete(key)
   const { code, stdout, stderr } = await run('claude', args, {
     cwd,
-    env: sessionEnv(key, account),
+    env: sessionEnv(key),
     onLine: line => {
       let ev: any
       try {
@@ -388,8 +353,7 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
         return false
       }
       if (ev?.type === 'rate_limit_event' && ev.rate_limit_info) {
-        recordLimit(key, ev.rate_limit_info, account)
-        noteLimit(account.name, ev.rate_limit_info)
+        recordLimit(key, ev.rate_limit_info)
         limitHit = rejectedWindow(ev.rate_limit_info) ?? limitHit
       } else if (ev?.type === 'result') {
         const prev = result
@@ -397,10 +361,6 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
         if (prev && !prev.is_error && typeof prev.result === 'string') {
           const body = prev.result.trim()
           const last = lastLine(body)
-          if (last === HANDOFF_MARK) {
-            handoff = true
-            return true
-          }
           const text = last === FAIL_MARK ? body.split('\n').slice(0, -1).join('\n') : body
           // 止めたターンの分と、日本語のない独り言（裏の作業を待つあいだの "Waiting." など）は投稿しない
           if (text.trim() && !isNoReply(text) && !stopped.has(key) && JAPANESE_RE.test(text))
@@ -414,7 +374,7 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
     onSpawn: p => running.set(key, p),
   }).finally(() => running.delete(key))
   await earlier
-  if (result) recordTurn(key, result, account.name)
+  if (result) recordTurn(key, result)
 
   // セッションのログができてから --resume に切り替える（止めたターンは result なしでログだけ残ることがある）
   if (result?.session_id || sessionFileExists(cwd, entry.session_id)) entry.started = true
@@ -432,12 +392,6 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
 
   // 利用上限で止まった：返答の代わりに知らせ、リセットのあとに自動で続ける
   if (limitHit && (failed || !result)) {
-    // 当たったアカウントは noteLimit で候補から外れているので、残りがあればすぐ続ける（なくなれば下へ抜ける）
-    const next = pickAccount()
-    if (next && next.name !== account.name) {
-      console.error(`[sessions] ${key}: ${account.name} hit the limit, continuing on ${next.name}`)
-      return runTurn(key, entry.started ? SWITCH_TEXT : text)
-    }
     const tries = scheduleResume(key, limitHit.resetsAt, (resumeTries.get(key) ?? 0) + 1)
     resumeTries.delete(key)
     const label = `${windowLabel(limitHit.name)}の利用上限`
@@ -446,30 +400,6 @@ async function runTurn(key: string, text: string): Promise<TurnResult> {
       tries
         ? `🛑 ${label}に達して止まりました。リセット（${resetText(limitHit.resetsAt)}）のあと、自動でここから続けます`
         : `🛑 ${label}に達して止まりました。${limitHit.resetsAt ? `自動の再開は${RESUME_MAX}回続けて上限に当たったのでやめました` : 'リセット時刻が分からないので自動では再開しません'}。リセットのあと、このスレッドに「続けて」と書いてください`,
-    )
-    return { status: 'failed' }
-  }
-
-  // 連携のないアカウントで、連携が要ると分かった：返答は出さず、連携のあるアカウントで続ける（上限ならリセットを待つ）
-  if (!failed && lastLine(result.result) === HANDOFF_MARK) handoff = true
-  const linked = handoff && !account.connectors ? linkedAccount() : undefined
-  if (linked) {
-    entry.account = linked.account.name
-    saveThreads()
-    if (!linked.waitUntil) {
-      console.error(`[sessions] ${key}: needs connectors, continuing on ${linked.account.name}`)
-      return runTurn(key, HANDOFF_TEXT)
-    }
-    const resetsAt = linked.waitUntil / 1000
-    const tries = scheduleResume(key, resetsAt, (resumeTries.get(key) ?? 0) + 1)
-    resumeTries.delete(key)
-    const why = `🛑 Gmail やカレンダーなどの連携が要りますが、使えるアカウント（${linked.account.label}）が利用上限です。`
-    await post(
-      key,
-      why +
-        (tries
-          ? `リセット（${resetText(resetsAt)}）のあと、自動でここから続けます`
-          : `リセット（${resetText(resetsAt)}）のあと、このスレッドに「続けて」と書いてください`),
     )
     return { status: 'failed' }
   }
@@ -500,8 +430,6 @@ const isNoReply = (text: string) => lastLine(text) === NO_REPLY
 
 /** 失敗の印。最後の行がこれなら外して投稿し、失敗とみなす（RESULT_RULE でどのセッションにも頼む） */
 export const FAIL_MARK = '（失敗）'
-/** 連携が要る印（NO_CONNECTORS_RULE）。返答は投稿せず、連携のあるアカウントで続ける */
-const HANDOFF_MARK = '（連携が要る）'
 const RESULT_RULE = `頼まれたことをエラー・ログイン切れ・権限がないなどで進められなかったときは、返答の最後の行に \`${FAIL_MARK}\` とだけ書く（bridge が外し、依頼の投稿のスタンプを ❌ にする。それ以外は ✅ になる。確認待ちで止めたとき・送る相手がいなかったときは書かない）\n\n裏の作業（サブエージェント・バックグラウンドのコマンド）の通知で続きが始まり、ユーザーに伝えることがまだないときは、返答を \`${NO_REPLY}\` の一行にする（途中の結果も、そのたびにスレッドに投稿される）`
 /** LINE のグループ・複数人トーク。ほかの人も読む */
 const LINE_GROUP_RULE =

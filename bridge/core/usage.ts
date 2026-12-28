@@ -49,14 +49,13 @@ export function windowsOf(info: LimitInfo): Record<string, LimitWindow> {
   return w
 }
 
-/** account：bridge/accounts.json の name（1つ目の古い記録には無い） */
-export function recordLimit(key: string, info: LimitInfo, account: { name: string; label: string }) {
+export function recordLimit(key: string, info: LimitInfo) {
   const windows = windowsOf(info)
-  append({ kind: 'limit', key, account: account.name, status: info.status, type: info.rateLimitType, windows })
-  checkAlerts(key, windows, account)
+  append({ kind: 'limit', key, status: info.status, type: info.rateLimitType, windows })
+  checkAlerts(key, windows)
 }
 
-export function recordTurn(key: string, result: any, account: string) {
+export function recordTurn(key: string, result: any) {
   const models: Record<string, object> = {}
   for (const [m, u] of Object.entries<any>(result?.modelUsage ?? {})) {
     models[m] = {
@@ -70,7 +69,6 @@ export function recordTurn(key: string, result: any, account: string) {
   append({
     kind: 'turn',
     key,
-    account,
     cost: result?.total_cost_usd ?? 0,
     durationMs: result?.duration_ms ?? 0,
     isError: !!result?.is_error,
@@ -82,7 +80,7 @@ export function recordTurn(key: string, result: any, account: string) {
 // 知らせ
 // ---------------------------------------------------------------------------
 
-/** "<枠>:<resetsAt>:<アカウント>" → その枠で知らせ済みのもの（しきい値は "80"、状態は "status:<status>"） */
+/** "<枠>:<resetsAt>" → その枠で知らせ済みのもの（しきい値は "80"、状態は "status:<status>"） */
 type Alerted = Record<string, string[]>
 
 const fmtTime = new Intl.DateTimeFormat('ja-JP', {
@@ -95,19 +93,19 @@ const fmtTime = new Intl.DateTimeFormat('ja-JP', {
 export const resetText = (s?: number) => (s ? fmtTime.format(new Date(s * 1000)) : '不明')
 export const pct = (u?: number) => (u === undefined ? '?' : `${Math.round(u * 100)}%`)
 
-function checkAlerts(key: string, windows: Record<string, LimitWindow>, account: { name: string; label: string }) {
+function checkAlerts(key: string, windows: Record<string, LimitWindow>) {
   const alerted = readJson<Alerted>(ALERTS_FILE, {})
   const msgs: string[] = []
   for (const [name, w] of Object.entries(windows)) {
-    const id = `${name}:${w.resetsAt ?? '?'}:${account.name}`
+    const id = `${name}:${w.resetsAt ?? '?'}`
     alerted[id] ??= []
     const sent = alerted[id]
-    const label = `Claude ${account.label} の${windowLabel(name)}（リセット ${resetText(w.resetsAt)}）`
+    const label = `${windowLabel(name)}（リセット ${resetText(w.resetsAt)}）`
     if (w.status && w.status !== 'allowed' && !sent.includes(`status:${w.status}`)) {
       sent.push(`status:${w.status}`)
       msgs.push(
         w.status === 'rejected'
-          ? `🛑 ${label}の上限に達しました。ほかのアカウントが空いていればそちらで続け、なければリセットのあと自動で続けます`
+          ? `🛑 ${label}の上限に達しました。リセットまで Claude は動きません（止まった依頼は、リセットのあと自動で続けます）`
           : `⚠️ ${label}が警告の状態（${w.status}）になりました。利用率 ${pct(w.utilization)}`,
       )
     }
