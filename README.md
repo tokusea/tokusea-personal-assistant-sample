@@ -80,7 +80,7 @@ my-agent     PR を出しました。https://github.com/…
 2. `bridge/slack-manifest.yaml` のアプリ名（`my-agent`）。変えたら `bridge/restart.sh` のコマンド名と `CLAUDE.md` の `my-agent` も揃える
 3. `graph-and-loops/_config.json` の `channel`（通知を出すチャンネル ID）と、`graph-and-loops/secretary/` の手順の `<...>`
 4. `repos.json`（仕事のリポジトリ。なければ `repos` を空に）
-5. `graph-and-loops/sample-business/` を写して、自分の事業のグラフを1枚作る（見本は消してよい）
+5. `graph-and-loops/sample-site/` を写して、自分の事業のグラフを1枚作る（見本は消してよい）
 6. `.claude/settings.json` の `permissions`（自動で許可したいコマンド）
 
 ### LINE でも使えるようにする（任意）
@@ -127,7 +127,7 @@ my-agent     PR を出しました。https://github.com/…
 - グラフ：事業のゴール1つと、そこへ向かうループの設計図（`graph.yml`）。人が読んで直すのはまずここ
 - ループ：数字を見る → 施策を1つ進める → 作った側とは別のエージェントが採点する → 結果で次の手を変える
 - 人の承認で止める所（`approve`）と、本番に出す人（`release`）も、グラフに書く
-- 見本は `sample-business/`、動く例は夜のループ `secretary/daily/`（その日のログ → 人のページ → メモリと考え → 点検 → 直す → 決められないことを聞く）
+- 見本は `sample-site/`（架空の通販サイトの SEO。例の数字が入った台帳つき）、動く例は夜のループ `secretary/daily/`（その日のログ → 人のページ → メモリと考え → 点検 → 直す → 決められないことを聞く）
 
 ```mermaid
 flowchart TB
@@ -137,7 +137,7 @@ flowchart TB
     make --> rel["本番に出す<br/>release"]
     rel --> judge["別のエージェントが採点<br/>judge"]
     judge -->|"効いた"| wide["広げる"]
-    judge -->|"効かない・判断できない"| back["戻す"]
+    judge -->|"効かない・判断できない"| back["広げずに次へ"]
     wide --> see
     back --> see
 ```
@@ -145,23 +145,24 @@ flowchart TB
 `graph.yml` は、たとえばこう書きます。
 
 ```yaml
-goal: 成約を増やす
+goal: 検索から来た人の購入を増やす
 
 loops:
-  改善:
-    job: <事業>/improve
-    score: 訪問のうち問い合わせた割合
+  seo:
+    job: sample-site/seo
+    score: 対象のページの、検索からのクリック数（28日）
     steps:
-      - do: 数字を見て、変える所を1つ選ぶ
+      - do: 伸びしろの大きいページか語を探し、施策を1つ選ぶ
       - approve: オーナー
+        when: 新しい種類のページを作るとき
       - do: 実装して PR を出す
       - release: オーナー
-      - judge: graph-and-loops/<事業>/improve/採点.md
-        after: 4週
+      - judge: graph-and-loops/sample-site/seo/採点.md
+        after: 公開から4週で中間、最長8週
     on_result:
-      効いた: 広げる
-      効かない: 戻して次の施策へ
-      判断できない: 戻して、もっと差の出る変え方を選ぶ
+      効いた: 同じ作りのページに広げる
+      効かない: 戻して、次の施策へ
+      判断できない: 広げずに、次の施策へ
 ```
 
 ## 覚えていく記録
@@ -200,7 +201,7 @@ flowchart TB
 - 定期実行の `prompt` は1つずつ順番に動きます。Chrome の順番待ちに入ったら、待たずに次のジョブへ進みます
 - 1回だけの予定は `graph-and-loops/oneshot/schedule.json` に `dates` を付けて書きます。日付が過ぎたものは自動で消えます
 - `schedule.json` は毎回読み直すので、変えても bridge の再起動は要りません
-- 最初から入っている仕事：`secretary/usage-report`（毎晩、Claude の利用状況を投稿）、`secretary/daily`（夜のループ。材料を自分に合わせてから動かすので止めてある）、`sample-business/improve`（見本。止めてある）
+- 最初から入っている仕事：`secretary/usage-report`（毎晩、Claude の利用状況を投稿）、`secretary/daily`（夜のループ。材料を自分に合わせてから動かすので止めてある）、`sample-site/seo`（SEO の見本。止めてある）
 
 ## 仕組み
 
