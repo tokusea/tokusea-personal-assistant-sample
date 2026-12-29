@@ -1,7 +1,7 @@
-// 1回だけの予定（graph-and-loops/oneshot/schedule.json）から、日付がすべて過ぎたものを消してコミット・push する。
+// 1回だけの予定（loops/oneshot/schedule.json）から、日付がすべて過ぎたものを消してコミット・push する。
 // bridge の定期実行（bridge/triggers/scheduler.ts）が、日付が変わったときに呼ぶ。
 //
-//   bun graph-and-loops/oneshot/prune.ts [--dry]
+//   bun loops/oneshot/prune.ts [--dry]
 //
 // - 消すのは `dates` があり、その全部が今日（東京）より前のもの。`dates` のないものは残す
 // - コミットするのはこのファイルだけ（ほかの変更には触らない）

@@ -1,0 +1,21 @@
+# 秘書の仕事の定期実行の中身と、動く時刻。ここだけを直す（書き方は loops/README.md）
+
+loops:
+  夜のループ:
+    what: その日の daily を書き、people・memory・thoughts に足し、記録どうしの食い違いを点検して直す。決められないことだけ3つまで聞く
+    job: secretary/daily
+    stopped: 材料を自分に合わせてから動かす（この行を消すと動く）
+    schedule: { window: ["23:30", "23:45"], title: "📓 {date} の振り返り" }
+    score: 点検で見つかった食い違いの数
+    guard: 元の記録（会議のメモ・書き起こし・notes の本文）は書き換えない。新しい一次の記録で決まるものだけ直す
+    judge: { by: loops/secretary/daily/作業/点検.md, after: 書いたらすぐ（5件以上直したら、もう一度） }
+    on_result:
+      数字・人の評価・方針の食い違い: 直さずに聞く
+      点検が失敗した: 次の夜に、その分も見る
+
+feeds:
+  Claude の利用状況:
+    what: Claude の利用状況（利用率・その日の費用）を投稿する
+    job: secretary/usage-report
+    schedule: { window: ["22:00", "22:05"] }
+    command: [bun, loops/secretary/usage-report/scripts/run.ts]

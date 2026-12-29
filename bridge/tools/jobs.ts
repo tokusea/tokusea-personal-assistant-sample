@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// 定期実行のジョブの一覧（いつ動くか、今日の予定、前回の結果）と、schedule.json の書き間違い。書き間違いがあれば exit 1。
+// 定期実行のジョブの一覧（いつ動くか、今日の予定、前回の結果）と、loop.yml・schedule.json の書き間違い。書き間違いがあれば exit 1。
 //   bun bridge/tools/jobs.ts [--all]   （--all：日付の過ぎた1回だけの予定も出す）
 
 import { readJson } from '../config.ts'
@@ -73,7 +73,7 @@ for (const j of jobs) {
   if (!all && j.dates?.length && j.dates.every(d => d < today)) continue
   if (j.folder !== folder) {
     folder = j.folder!
-    console.log(`\ngraph-and-loops/${folder}/`)
+    console.log(`\nloops/${folder}/`)
   }
   const kind = j.command ? 'command' : 'prompt'
   const s = status(j)

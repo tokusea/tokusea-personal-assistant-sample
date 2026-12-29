@@ -2,7 +2,7 @@
 
 オーナーが Slack と `notes/` に書いた考えを、1つ1ファイルで置いている。強さのラベルは付けず、何度・どれだけの期間にわたって出たかで見る。書き方は [README.md](README.md)。
 
-このファイルは `bun graph-and-loops/secretary/memory/thoughts-index.ts` が作る。手で直さない。
+このファイルは `bun loops/secretary/daily/scripts/thoughts-index.ts` が作る。手で直さない。
 
 ## 入口
 

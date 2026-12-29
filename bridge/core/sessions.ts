@@ -35,6 +35,11 @@ const threads: Record<string, ThreadEntry> = readJson(THREADS_FILE, {})
 const saveThreads = () => writeFileSync(THREADS_FILE, JSON.stringify(threads, null, 2))
 
 export const isKnownThread = (key: string) => key in threads
+/** 会話のログがあり、続きから動かせるか */
+export const hasSession = (key: string) => {
+  const t = threads[key]
+  return !!t && (t.started || sessionFileExists(t.cwd ?? ROOT_DIR, t.session_id))
+}
 export const isScheduled = (key: string) => !!threads[key]?.scheduled
 /** 定期実行のスレッドとして覚える（send の前に呼ぶ） */
 export function markScheduled(key: string) {
@@ -309,6 +314,8 @@ async function runOnce(key: string, text: string): Promise<TurnResult> {
 async function runTurn(key: string, text: string): Promise<TurnResult> {
   const entry = threads[key]!
   const cwd = entry.cwd ?? ROOT_DIR
+  // 前の bridge が最初のターンの途中で止まると、ログだけあって started が付いていない
+  if (!entry.started && sessionFileExists(cwd, entry.session_id)) entry.started = true
   if (!entry.started) await pull(cwd)
 
   const args = [

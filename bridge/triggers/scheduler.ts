@@ -1,5 +1,5 @@
 /**
- * 定期実行。graph-and-loops/<フォルダ>/schedule.json（jobs.ts）を tick ごとに読み直すので、変えるのはコミットだけでよい。
+ * 定期実行。loops/ の loop.yml と、1回だけの予定の loops/oneshot/schedule.json（jobs.ts）を tick ごとに読み直すので、変えるのはコミットだけでよい。
  *
  * - prompt のジョブ：毎日、時間帯（window）の中のランダムな時刻に、新しいスレッドで動かす。1つずつ順番に（前のジョブが Chrome のロック待ちに入ったら次へ進む。queue.ts）
  *   - thread があればそのスレッドの続き、daily が同じものはその日の1つのスレッドを共有する
@@ -9,15 +9,25 @@
  * - command のジョブ：Claude を使わずにルートでコマンドを動かす（投稿は自分でする）。失敗だけ知らせる
  *   - timeout（分、既定 180。0 なら無し）を過ぎたら止めて、失敗として知らせる
  *   - every（分）があれば繰り返す。同時に2つは動かさず、失敗し始めたときだけ知らせる
- * - 日付が変わったら、1回だけの予定（graph-and-loops/oneshot/schedule.json）から日付の過ぎたものを消す（graph-and-loops/oneshot/prune.ts。失敗だけ知らせる）
+ * - 日付が変わったら、1回だけの予定（loops/oneshot/schedule.json）から日付の過ぎたものを消す（loops/oneshot/prune.ts。失敗だけ知らせる）
  * - 動けなかった回（bridge が止まっていた、Mac が寝ていた）は、時間帯の中なら遅れて動き、過ぎたら飛ばす
+ * - bridge の再起動で途切れた回と、列で待っていた回は、起動したときに1回だけやり直して知らせる（recover）
+ *   - prompt のジョブは同じセッションの続きから、command のジョブは最初から。もう一度途切れたら、やり直さずに知らせるだけ
  * - 定期実行のスレッドは、親の投稿のスタンプで状態を見せる：👀 実行中 → ✅ 完了（確認待ちで止めたものも含む）／❌ 失敗
  *   - 人の依頼と同じ決まり（slack/status.ts）。daily は回ごとに付け替え、あとから人が続けたターンでも付け替わる
  */
 
 import { writeFileSync } from 'node:fs'
 import { ROOT_DIR, readJson } from '../config.ts'
-import { forgetThread, markScheduled, moveThread, send, setPoster, type TurnResult } from '../core/sessions.ts'
+import {
+  forgetThread,
+  hasSession,
+  markScheduled,
+  moveThread,
+  send,
+  setPoster,
+  type TurnResult,
+} from '../core/sessions.ts'
 import { parseKey, threadKey } from '../core/thread-key.ts'
 import { dropUploads, flushUploads, holdUploads, postText, postTop } from '../slack/app.ts'
 import { trackTurn } from '../slack/status.ts'
@@ -36,12 +46,13 @@ import { enqueue } from './queue.ts'
 const TICK_MS = 30_000
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
-// planned：ジョブ名 → 予定時刻（epoch ms）、done：今日もう動かした（飛ばした）もの、threads：daily → 今日のスレッド
+// planned：ジョブ名 → 予定時刻（epoch ms）、done：今日もう動かした（飛ばした）もの、threads：daily → 今日のスレッド、queued：列に入れて、まだ始まっていないもの
 type State = {
   date: string
   planned: Record<string, number>
   done: string[]
   threads?: Record<string, string>
+  queued?: string[]
 }
 
 let state: State = { date: '', planned: {}, done: [], threads: {} }
@@ -84,7 +95,7 @@ function tick() {
   const now = new Date()
   const today = localDate(now)
   if (state.date !== today) {
-    state = { date: today, planned: {}, done: [], threads: {} }
+    state = { date: today, planned: {}, done: [], threads: {}, queued: state.queued }
     saveState()
     pruneOneshot(conf).catch(e => console.error('[scheduler] oneshot prune failed', e))
   }
@@ -122,13 +133,67 @@ function tick() {
       runCommand(conf, job).catch(e => console.error(`[scheduler] ${job.name} failed`, e))
       continue
     }
-    enqueue(job.name, onKey => runJob(conf, job, onKey))
+    queueJob(conf, job)
   }
+}
+
+/** prompt のジョブを列に入れる。again：再起動で途切れた回のやり直し */
+function queueJob(conf: JobsConfig, job: Job, again?: Again) {
+  state.queued = [...new Set([...(state.queued ?? []), job.name])]
+  saveState()
+  enqueue(job.name, async onKey => {
+    state.queued = state.queued?.filter(n => n !== job.name)
+    saveState()
+    await runJob(conf, job, onKey, again)
+  })
+}
+
+/** key：途切れたセッション（あれば続きから動かす） */
+type Again = { key?: string }
+const RECOVER_MAX_MS = 24 * 3600_000 // これより前に途切れたものは、もう古いのでやり直さない
+const restartText = (prompt = '') =>
+  `（bridge の再起動で途切れたので、自動で続けました）まず、どこまで済んだかを記録や送信先で確かめてください。済んだ送信・投稿・マージ・登録は繰り返さず、途切れたところから続けてください。もう全部終わっていれば、本来の返答を返してください。\n\n途切れた依頼：${prompt}`
+
+/** 起動したとき：前の bridge と一緒に途切れた回と、列で待っていた回をやり直して、1つの投稿で知らせる */
+function recover(conf: JobsConfig) {
+  const now = Date.now()
+  const jobs = new Map(expand(loadJobs().jobs).map(j => [j.name, j]))
+  const lines: string[] = []
+  const waiting = state.queued ?? []
+  state.queued = []
+  saveState()
+  for (const [name, r] of Object.entries(readJson<Record<string, Result>>(RESULTS_FILE, {}))) {
+    if (r.end !== undefined) continue
+    record(name, { ...r, end: now, ok: false, reason: 'bridge の再起動で中断' })
+    const job = jobs.get(name)
+    if (now - r.start > RECOVER_MAX_MS || job?.every) continue // every は次の回がすぐ来る
+    if (!job || job.enabled === false) lines.push(`${name}：途切れました（いまは予定にないので、やり直しません）`)
+    else if (r.again) lines.push(`${name}：やり直しも途切れたので、止めました（要れば名前で頼んでください）`)
+    else if (job.command) {
+      lines.push(`${name}：最初からやり直します`)
+      runCommand(conf, job, true).catch(e => console.error(`[scheduler] ${name} failed`, e))
+    } else {
+      const key = r.key && hasSession(r.key) ? r.key : undefined
+      lines.push(`${name}：${key ? '続きから' : '最初から'}やり直します`)
+      queueJob(conf, job, { key })
+    }
+  }
+  for (const name of waiting) {
+    const job = jobs.get(name)
+    if (!job || job.enabled === false) continue
+    lines.push(`${name}：順番を待っていたので、これから動かします`)
+    queueJob(conf, job, {})
+  }
+  if (!lines.length) return
+  postTop(
+    conf.channel,
+    `🔁 bridge の再起動で途切れた定期実行：${lines.length}件\n${lines.map(l => `- ${l}`).join('\n')}`,
+  ).catch(e => console.error('[scheduler] recover report failed', e))
 }
 
 /** 日付の過ぎた1回だけの予定を消す（コミット・push は prune.ts がする） */
 async function pruneOneshot(conf: JobsConfig) {
-  const proc = Bun.spawn(['bun', 'graph-and-loops/oneshot/prune.ts'], { cwd: ROOT_DIR, stdout: 'pipe', stderr: 'pipe' })
+  const proc = Bun.spawn(['bun', 'loops/oneshot/prune.ts'], { cwd: ROOT_DIR, stdout: 'pipe', stderr: 'pipe' })
   const [out, err, code] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
@@ -138,7 +203,7 @@ async function pruneOneshot(conf: JobsConfig) {
   if (code !== 0)
     await postTop(
       conf.channel,
-      `❌ 1回だけの予定の掃除（graph-and-loops/oneshot/prune.ts）が失敗しました\n\`\`\`${(err || out).trim().slice(-1500)}\`\`\``,
+      `❌ 1回だけの予定の掃除（loops/oneshot/prune.ts）が失敗しました\n\`\`\`${(err || out).trim().slice(-1500)}\`\`\``,
     )
 }
 
@@ -161,15 +226,21 @@ function tickEvery(conf: JobsConfig, job: Job, now: Date) {
     .finally(() => running.delete(job.name))
 }
 
-async function runJob(conf: JobsConfig, job: Job, onKey: (key: string) => void) {
+async function runJob(conf: JobsConfig, job: Job, onKey: (key: string) => void, again?: Again) {
   console.error(`[scheduler] ${job.name}: start`)
   const started = Date.now()
-  record(job.name, { start: started })
-  const prompt = job.prompt ?? ''
-  const text = conf.note && job.note !== false ? `${prompt}\n\n${conf.note}` : prompt
+  // 途中で bridge が止まっても続きから動かせるよう、始める前にキーを残す
+  const begin = (key: string) => record(job.name, { start: started, key, again: !!again })
+  const prompt = again?.key ? restartText(job.prompt) : (job.prompt ?? '')
   const todays = job.daily ? state.threads?.[job.daily] : undefined
-  if (job.top && !job.thread && !todays) return runTop(job.channel ?? conf.channel, job, text, started, onKey)
-  const thread = job.thread ?? todays
+  const resumeTop = !!again?.key && isTopKey(again.key)
+  if (resumeTop || (job.top && !job.thread && !todays && !again?.key)) {
+    const channel = job.channel ?? conf.channel
+    const tmp = resumeTop ? again!.key! : threadKey(channel, `${TOP_PREFIX}${started}`)
+    begin(tmp)
+    return runTop(channel, job, prompt, started, tmp, onKey)
+  }
+  const thread = again?.key ?? job.thread ?? todays
   let key: string
   if (thread) {
     key = thread
@@ -183,11 +254,12 @@ async function runJob(conf: JobsConfig, job: Job, onKey: (key: string) => void) 
       saveState()
     }
   }
+  begin(key)
   markScheduled(key)
   onKey(key)
   const onEnd = trackTurn(key, parseKey(key).thread_ts)
   const r = await new Promise<TurnResult>(res =>
-    send(key, thread ? `⏰ 予定していた続き: ${text}` : text, r => {
+    send(key, thread && !again?.key ? `⏰ 予定していた続き: ${prompt}` : prompt, r => {
       onEnd(r)
       res(r)
     }),
@@ -198,9 +270,19 @@ async function runJob(conf: JobsConfig, job: Job, onKey: (key: string) => void) 
   console.error(`[scheduler] ${job.name}: done`)
 }
 
+/** 投稿する前の top のジョブの仮のキー */
+const TOP_PREFIX = 'top-'
+const isTopKey = (key: string) => parseKey(key).thread_ts.startsWith(TOP_PREFIX)
+
 /** top のジョブ：仮のキーで動かし、返答が出たらチャンネルに直接投稿して、その投稿をスレッドにする */
-async function runTop(channel: string, job: Job, text: string, started: number, onKey: (key: string) => void) {
-  const tmp = threadKey(channel, `top-${started}`)
+async function runTop(
+  channel: string,
+  job: Job,
+  text: string,
+  started: number,
+  tmp: string,
+  onKey: (key: string) => void,
+) {
   let real: string | undefined
   markScheduled(tmp)
   onKey(tmp)
@@ -216,7 +298,9 @@ async function runTop(channel: string, job: Job, text: string, started: number, 
     await flushUploads(tmp, real!).catch(e =>
       postText(channel, `⚠️ ファイルを上げられませんでした: ${String(e)}`, parseKey(real!).thread_ts),
     )
-    for (const part of extra) await postText(channel, part, parseKey(real!).thread_ts)
+    for (const part of extra) {
+      await postText(channel, part, parseKey(real!).thread_ts)
+    }
   })
   const postFirst = async (body: string) => {
     if (real) return postText(channel, body, parseKey(real).thread_ts)
@@ -263,10 +347,10 @@ async function runTop(channel: string, job: Job, text: string, started: number, 
 const LOG_TAIL = 1500
 const DEFAULT_TIMEOUT_MIN = 180
 
-async function runCommand(conf: JobsConfig, job: Job) {
+async function runCommand(conf: JobsConfig, job: Job, again = false) {
   console.error(`[scheduler] ${job.name}: start ${job.command!.join(' ')}`)
   const started = Date.now()
-  record(job.name, { start: started })
+  record(job.name, { start: started, again })
   const proc = Bun.spawn(job.command!, { cwd: ROOT_DIR, stdout: 'pipe', stderr: 'pipe' })
   const limit = job.timeout ?? DEFAULT_TIMEOUT_MIN
   let timedOut = false
@@ -282,7 +366,7 @@ async function runCommand(conf: JobsConfig, job: Job) {
     proc.exited,
   ])
   clearTimeout(timer)
-  const log = `${out}${err}${timedOut ? `\n（${limit}分を過ぎたので止めた。長くかかるジョブは schedule.json の timeout を延ばす）` : ''}`
+  const log = `${out}${err}${timedOut ? `\n（${limit}分を過ぎたので止めた。長くかかるジョブは schedule の timeout を延ばす）` : ''}`
   record(job.name, {
     start: started,
     end: Date.now(),
@@ -310,6 +394,8 @@ async function runCommand(conf: JobsConfig, job: Job) {
 
 export function startScheduler() {
   loadState()
+  const conf = loadConfig()
+  if (conf) recover(conf)
   tick()
   setInterval(tick, TICK_MS)
 }

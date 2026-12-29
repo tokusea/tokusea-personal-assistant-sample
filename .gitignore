@@ -8,7 +8,7 @@ bridge/threads.json
 bridge/.run/
 
 # 定期実行のジョブが手元に置く作業データ
-graph-and-loops/**/data/
+loops/**/data/
 
 # 会議の音声（meetings/ には書き起こしだけを入れる）
 meetings/**/*.m4a

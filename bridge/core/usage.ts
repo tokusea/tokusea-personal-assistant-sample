@@ -1,7 +1,7 @@
 /**
  * Claude の利用上限の記録と知らせ。
  * `claude -p` のターンごとに、利用上限の状態（5時間枠・7日枠の利用率とリセット時刻）と、
- * 終わりのトークン数・費用を .run/usage.jsonl に足す（日次の報告は graph-and-loops/secretary/usage-report/run.ts が読む）。
+ * 終わりのトークン数・費用を .run/usage.jsonl に足す（日次の報告は loops/secretary/usage-report/scripts/run.ts が読む）。
  * しきい値を超えたか状態が allowed 以外になったら、枠（リセット）ごとに1回だけ知らせる。
  * 利用率はアカウント全体（手元の Claude Code や claude.ai の分も入る）。
  */

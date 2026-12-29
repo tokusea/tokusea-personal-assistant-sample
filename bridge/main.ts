@@ -51,7 +51,8 @@ setUsageAlert(async text => {
 })
 
 const botUserId = await connect()
-failStaleStamps().catch(e => console.error(`[status] cleanup failed: ${String(e)}`)) // 先に今の 👀 を写し取る
+// 途切れた定期実行のやり直しが付ける 👀 を消さないよう、終わるのを待つ
+await failStaleStamps().catch(e => console.error(`[status] cleanup failed: ${String(e)}`))
 startScheduler()
 channelLog.backfillAll().catch(e => console.error(`[channels] backfill failed: ${e?.data?.error ?? e}`))
 console.error(`[bridge] connected as ${botUserId}; allowed users: ${[...ALLOWED_USERS].join(', ') || '(none)'}`)

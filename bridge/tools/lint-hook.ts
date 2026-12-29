@@ -23,7 +23,14 @@ if (/\.(ts|js|mjs|json|html)$/.test(rel)) {
 if (!cmd) process.exit(0)
 
 const proc = Bun.spawnSync(cmd, { cwd: root, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, NO_COLOR: '1' } })
-if (proc.exitCode === 0) process.exit(0)
+if (proc.exitCode === 0) {
+  // ループは、フォルダの形と手順・施策・台帳の書き方も確かめる
+  if (!rel.startsWith('loops/')) process.exit(0)
+  const loop = Bun.spawnSync(['bun', 'loops/lint.ts'], { cwd: root, stdout: 'pipe', stderr: 'pipe' })
+  if (loop.exitCode === 0) process.exit(0)
+  console.error(`[lint] ${loop.stderr.toString().slice(0, 4000)}`)
+  process.exit(2)
+}
 
 const out = `${proc.stdout.toString()}${proc.stderr.toString()}`.trim()
 console.error(`[lint] ${rel} に自動で直せない指摘が残っています。直してください。\n${out.slice(0, 4000)}`)

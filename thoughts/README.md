@@ -1,10 +1,10 @@
 # 考え（thoughts）の書き方
 
-オーナーが Slack と `notes/` に書いた考えを、1つ1ファイルで、このフォルダの直下に平らに置く。夜のループ（`graph-and-loops/secretary/memory/手順.md`）が足す。
+オーナーが Slack と `notes/` に書いた考えを、1つ1ファイルで、このフォルダの直下に平らに置く。夜のループ（`loops/secretary/daily/作業/メモリ.md`）が足す。
 
 - ファイル名は `<主張の短い題>.md`。題は主張の最初の一文にする（途中で切らない）
 - 強さのラベルは付けない。何度・どれだけの期間にわたって出たかは、`index.md` が原文の数と `最初`〜`最新` から出す
-- 足したら `bun graph-and-loops/secretary/memory/thoughts-index.ts` で `index.md` を作り直す（手で直さない）
+- 足したら `bun loops/secretary/daily/scripts/thoughts-index.ts` で `index.md` を作り直す（手で直さない）
 - 特定の事業・市場の事実と決めたことは、ここではなく `memory/` に書く
 
 ## 1ファイルの形

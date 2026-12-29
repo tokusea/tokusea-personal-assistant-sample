@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
  * 夜の点検で読む範囲を出す（読むだけ。食い違いを見るのは 点検.md を読む Claude）。
- * 使い方: bun graph-and-loops/secretary/daily/scope.ts [--from <コミット>]
- *         bun graph-and-loops/secretary/daily/scope.ts --done   （点検が終わったら。今のコミットを次の始まりにする）
+ * 使い方: bun loops/secretary/daily/scripts/scope.ts [--from <コミット>]
+ *         bun loops/secretary/daily/scripts/scope.ts --done <対象の日> --fixed <数> --asked <数>
+ *           点検が終わったら。今のコミットを次の始まりにし、見つかった食い違いの数を 材料/食い違い.tsv に残す（同じ日は上書き）
  *
  * 出すもの：前回の点検から変わったファイル・そこに名前の出た人／会社／事業のページ・形の点検（リンク切れ）
  */
@@ -11,8 +12,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, normalize } from 'node:path'
 import { Glob } from 'bun'
 
-const ROOT = join(import.meta.dir, '..', '..', '..')
-const STATE = join(import.meta.dir, 'state', '点検.txt')
+const ROOT = join(import.meta.dir, '..', '..', '..', '..')
+const STATE = join(import.meta.dir, '..', '材料', '点検.txt')
+const COUNTS = join(import.meta.dir, '..', '材料', '食い違い.tsv')
 const DIRS = ['daily', 'meetings', 'companies', 'people', 'memory', 'thoughts', 'notes']
 /** 1晩に読む関係ページの上限。超えたら名前の出た回数が多い順に残す */
 const MAX_RELATED = 40
@@ -26,7 +28,24 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 const name = (p: string) => basename(p, '.md').normalize('NFC')
 
 if (process.argv.includes('--done')) {
-  mkdirSync(dirname(STATE), { recursive: true })
+  const value = (k: string) => process.argv[process.argv.indexOf(k) + 1] ?? ''
+  const day = value('--done')
+  const [fixed, asked] = ['--fixed', '--asked'].map(k => (process.argv.includes(k) ? value(k) : ''))
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d+$/.test(fixed!) || !/^\d+$/.test(asked!)) {
+    console.error(
+      '使い方: bun loops/secretary/daily/scripts/scope.ts --done <対象の日 YYYY-MM-DD> --fixed <数> --asked <数>',
+    )
+    process.exit(1)
+  }
+  mkdirSync(dirname(COUNTS), { recursive: true })
+  const old = existsSync(COUNTS) ? readFileSync(COUNTS, 'utf8').trim().split('\n').slice(1) : []
+  const rows = [...old.filter(l => !l.startsWith(day)), [day, Number(fixed) + Number(asked), fixed, asked].join('\t')]
+  rows.sort()
+  writeFileSync(COUNTS, `日付\t見つかった\t直した\t聞く\n${rows.join('\n')}\n`)
+  const last = rows.slice(-7).map(l => Number(l.split('\t')[1]))
+  console.log(
+    `食い違い：${last.join('・')}件（直近${last.length}回の平均 ${(last.reduce((a, b) => a + b, 0) / last.length).toFixed(1)}件）`,
+  )
   writeFileSync(STATE, git('rev-parse', 'HEAD'))
   console.log('次の点検は、ここから後の変更を見る')
   process.exit(0)

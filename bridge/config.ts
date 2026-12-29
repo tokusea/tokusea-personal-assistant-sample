@@ -42,9 +42,9 @@ export const THREAD_GUESTS = new Set(list(process.env.SLACK_THREAD_GUESTS))
 /** セッションが mcp__slack__ask_bot で頼む先の、別の Slack ボットのユーザー ID（空なら使えない） */
 export const ASK_BOT_USER_ID = process.env.ASK_BOT_USER_ID ?? ''
 
-/** bridge が自分から投稿する先（定期実行・利用上限の知らせ）。graph-and-loops/_config.json の channel */
+/** bridge が自分から投稿する先（定期実行・利用上限の知らせ）。loops/_config.json の channel */
 export function notifyChannel(): string | undefined {
-  return readJson<{ channel?: string }>(join(ROOT_DIR, 'graph-and-loops', '_config.json'), {}).channel
+  return readJson<{ channel?: string }>(join(ROOT_DIR, 'loops', '_config.json'), {}).channel
 }
 
 /**

@@ -32,7 +32,14 @@ esac
 
 [ -z "${DIR:-}" ] && exit 0
 ROOT=$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null) || exit 0
-[ "$ROOT" = "$SELF" ] && exit 0
+if [ "$ROOT" = "$SELF" ]; then
+  # このリポジトリの push は、loops/ に変更があるときだけ、その lint を通す
+  [ "$1" = pre-push ] && command -v bun >/dev/null || exit 0
+  cd "$SELF" || exit 0
+  [ -n "$(git diff --name-only '@{u}' -- loops; git ls-files -o --exclude-standard loops)" ] || exit 0
+  bun loops/lint.ts >&2 || exit 2
+  exit 0
+fi
 HOOK="$ROOT/.claude/hooks/$1.sh"
 [ -x "$HOOK" ] || exit 0
 

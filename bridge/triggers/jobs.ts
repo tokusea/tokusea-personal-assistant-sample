@@ -1,8 +1,10 @@
 /**
  * 定期実行のジョブの読み込み（scheduler と tools/jobs.ts が使う）。
- * 事業（か目的）ごとに1フォルダ：graph-and-loops/<フォルダ>/schedule.json がいつ動くか（1ジョブか、name 付きの配列）。
- * ジョブ名は <フォルダ>/<何をする>、そのジョブのファイルは graph-and-loops/<ジョブ名>/ に置く（決まりは graph-and-loops/README.md）。
- * graph-and-loops/_config.json は既定の channel と、全 prompt に足す note。1回だけの予定は graph-and-loops/oneshot/。
+ * 事業（か目的）ごとに1フォルダ：loops/<フォルダ>/loop.yml に、流れと動く時刻（schedule）を書く。
+ * 同じフォルダでもゴールが違うものは loops/<フォルダ>/<ジョブ>/loop.yml に分け、両方を合わせて読む。
+ * loop.yml に schedule のないフォルダは schedule.json を読む（1回だけの予定の loops/oneshot/ だけ）。
+ * ジョブ名は <フォルダ>/<何をする>、そのジョブのファイルは loops/<ジョブ名>/ に置く（決まりは loops/README.md）。
+ * loops/_config.json は既定の channel。1回だけの予定は loops/oneshot/。
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -10,14 +12,25 @@ import { join } from 'node:path'
 import { Glob, YAML } from 'bun'
 import { ROOT_DIR, RUN_DIR } from '../config.ts'
 
-export const JOBS_DIR = join(ROOT_DIR, 'graph-and-loops')
+export const JOBS_DIR = join(ROOT_DIR, 'loops')
 export const CONFIG_FILE = join(JOBS_DIR, '_config.json')
 /** 今日の予定（scheduler が書く） */
 export const STATE_FILE = join(RUN_DIR, 'schedule-state.json')
 /** ジョブごとの前回の結果（scheduler が書く） */
 export const RESULTS_FILE = join(RUN_DIR, 'job-results.json')
-/** reason：失敗の中身（prompt のジョブは failed・stopped など、command は打ち切り） */
-export type Result = { start: number; end?: number; ok?: boolean; code?: number; reason?: string }
+/**
+ * reason：失敗の中身（prompt のジョブは failed・stopped など、command は打ち切り）。
+ * key：動かしたセッションのキー、again：再起動で途切れた回のやり直しか（どちらも scheduler の recover が使う）
+ */
+export type Result = {
+  start: number
+  end?: number
+  ok?: boolean
+  code?: number
+  reason?: string
+  key?: string
+  again?: boolean
+}
 
 export type Window = [string, string]
 export type Job = {
@@ -60,41 +73,108 @@ export type Job = {
   head?: boolean
   /** top のとき（title・head なし）、親投稿の URL をカード（OGP）で見せる */
   card?: boolean
-  /** false なら、graph-and-loops/_config.json の note（「送信の前で止める」の注意）を prompt に付けない（送信まで任せたジョブ） */
-  note?: boolean
-  /** 読み込んだ graph-and-loops/ の下のフォルダ */
+  /** loop.yml に doc を書かず、job の名前から決めた手順（あるかを確かめる） */
+  doc?: string
+  /** 読み込んだ loops/ の下のフォルダ */
   folder?: string
 }
-export type JobsConfig = { channel: string; note?: string }
+export type JobsConfig = { channel: string }
 
 export function loadConfig(): JobsConfig | undefined {
   try {
     return JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
   } catch (e) {
-    console.error(`[jobs] cannot read graph-and-loops/_config.json: ${String(e)}`)
+    console.error(`[jobs] cannot read loops/_config.json: ${String(e)}`)
     return undefined
   }
+}
+
+/** loop.yml の1項目のうち、時刻のあるもの（loops・feeds など、どの見出しの下でもよい） */
+type LoopEntry = {
+  job?: unknown
+  what?: string
+  /** 読む手順。書かなければ loops/<job>/手順.md */
+  doc?: string
+  command?: string[]
+  /** 止めている理由。あれば動かさない */
+  stopped?: string
+  /** いつ・どこに出すか（Job の days・window・channel など） */
+  schedule?: Partial<Job>
+}
+
+/** loop.yml に書いたジョブ。schedule が1つもなければ空（そのフォルダは schedule.json を読む） */
+export function loopJobs(file: string, content: unknown): Job[] {
+  return Object.values((content ?? {}) as Record<string, unknown>).flatMap(section => {
+    if (!section || typeof section !== 'object' || Array.isArray(section)) return []
+    return Object.entries(section as Record<string, LoopEntry | null>).flatMap(([title, e]) => {
+      if (!e?.schedule) return []
+      const about = e.stopped ? `（停止中：${e.stopped}）${e.what ?? ''}` : e.what
+      const name = typeof e.job === 'string' ? e.job : ''
+      const written = e.schedule.prompt || e.schedule.command
+      const doc = e.doc ?? (name && !written ? `loops/${name}/手順.md` : undefined)
+      const run = e.command
+        ? { command: e.command }
+        : doc
+          ? {
+              prompt: `${file} の「${title}」と ${doc} を読んで、その手順で今回の分を進めて（定期実行です。人は見ていません）${e.what ? `\nやること：${e.what}` : ''}`,
+              top: true,
+            }
+          : {}
+      return [
+        {
+          name,
+          about,
+          ...run,
+          ...(run.prompt && !e.doc ? { doc } : {}),
+          ...e.schedule,
+          ...(e.stopped ? { enabled: false } : {}),
+        },
+      ]
+    })
+  })
+}
+
+/** フォルダのジョブ。loop.yml（1段下のものも）に schedule があればそこから、なければ schedule.json から */
+function readFolder(folder: string): { file: string; list: Job[] } | undefined {
+  // Bun の Glob は「/」の入った波かっこを読めないので、2回に分ける
+  const files = ['loop.yml', '*/loop.yml'].flatMap(g =>
+    [...new Glob(g).scanSync({ cwd: join(JOBS_DIR, folder) })].sort(),
+  )
+  const list = files.flatMap(f => {
+    const own = `loops/${folder}/${f}`
+    try {
+      return loopJobs(own, YAML.parse(readFileSync(join(ROOT_DIR, own), 'utf8')))
+    } catch {
+      return [] // 書き間違いは loopErrors が知らせる
+    }
+  })
+  if (list.length) return { file: `loops/${folder}/loop.yml`, list }
+  const file = `loops/${folder}/schedule.json`
+  if (!existsSync(join(ROOT_DIR, file))) return undefined
+  const raw: unknown = JSON.parse(readFileSync(join(ROOT_DIR, file), 'utf8'))
+  return { file, list: (Array.isArray(raw) ? raw : [{ name: folder, ...(raw as object) }]) as Job[] }
 }
 
 /** 書かれたままのジョブ（windows・each は展開前）と、見つかった書き間違い */
 export function loadJobs(): { jobs: Job[]; errors: string[] } {
   const jobs: Job[] = []
   const errors: string[] = []
-  for (const folder of readdirSync(JOBS_DIR).sort()) {
-    const file = join(JOBS_DIR, folder, 'schedule.json')
-    if (!existsSync(file)) continue
-    let raw: unknown
+  const folders = readdirSync(JOBS_DIR, { withFileTypes: true }).filter(d => d.isDirectory())
+  for (const folder of folders.map(d => d.name).sort()) {
+    let found: ReturnType<typeof readFolder>
     try {
-      raw = JSON.parse(readFileSync(file, 'utf8'))
+      found = readFolder(folder)
     } catch (e) {
-      errors.push(`graph-and-loops/${folder}/schedule.json: ${String(e)}`)
+      errors.push(`loops/${folder}/schedule.json: ${String(e)}`)
       continue
     }
-    const list = (Array.isArray(raw) ? raw : [{ name: folder, ...(raw as object) }]) as Job[]
-    for (const job of list) {
-      if (!job.name) errors.push(`graph-and-loops/${folder}/schedule.json: name のないジョブがある`)
+    for (const job of found?.list ?? []) {
+      if (!job.name) errors.push(`${found!.file}: 名前（job・name）のないジョブがある`)
       else if (!job.prompt && !job.command) errors.push(`${job.name}: prompt も command もない`)
-      else jobs.push({ ...job, folder })
+      else {
+        if (job.doc && !existsSync(join(ROOT_DIR, job.doc))) errors.push(`${job.name}: ${job.doc} がない`)
+        jobs.push({ ...job, folder })
+      }
     }
   }
   const seen = new Set<string>()
@@ -102,7 +182,7 @@ export function loadJobs(): { jobs: Job[]; errors: string[] } {
     if (seen.has(j.name)) errors.push(`${j.name}: 名前が重なっている`)
     seen.add(j.name)
   }
-  errors.push(...graphErrors(jobs))
+  errors.push(...loopErrors(jobs))
   return { jobs, errors }
 }
 
@@ -110,27 +190,29 @@ const strings = (v: unknown): string[] =>
   typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : []
 
 /**
- * 流れの定義（graph.yml）と実物のずれ。担当のジョブが過不足なく載っているか、書いたファイルがあるかを見る。
- * 担当：graph-and-loops/<フォルダ>/ に置けばそのフォルダの全部、<フォルダ>/<ジョブ>/ に置けばそのジョブと <ジョブ>-… だけ。
+ * 流れの定義（loop.yml）と実物のずれ。担当のジョブが過不足なく載っているか、書いたファイルがあるかを見る。
+ * 担当：<フォルダ>/<ジョブ>/ に置けばそのジョブと <ジョブ>-… だけ、loops/<フォルダ>/ に置けばそのフォルダの残り全部。
  */
-export function graphErrors(jobs: { name: string }[], root = ROOT_DIR): string[] {
-  return [...new Glob('graph-and-loops/**/graph.yml').scanSync({ cwd: root })].sort().flatMap(file => {
+export function loopErrors(jobs: { name: string }[], root = ROOT_DIR): string[] {
+  const files = [...new Glob('loops/**/loop.yml').scanSync({ cwd: root })].sort()
+  const dirs = files.map(f => f.slice('loops/'.length, -'/loop.yml'.length))
+  const nested = (dir: string, n: string) => dir.includes('/') && (n === dir || n.startsWith(`${dir}-`))
+  return files.flatMap((file, i) => {
     let values: string[]
     try {
       values = strings(YAML.parse(readFileSync(join(root, file), 'utf8')))
     } catch (e) {
       return [`${file}: ${String(e)}`]
     }
-    const dir = file.slice('graph-and-loops/'.length, -'/graph.yml'.length)
-    const own = (n: string) => (dir.includes('/') ? n === dir || n.startsWith(`${dir}-`) : n.startsWith(`${dir}/`))
+    const dir = dirs[i]!
+    const own = (n: string) =>
+      dir.includes('/') ? nested(dir, n) : n.startsWith(`${dir}/`) && !dirs.some(d => nested(d, n))
     const written = new Set(values.filter(own))
     const actual = new Set(jobs.map(j => j.name).filter(own))
     return [
       ...[...actual].filter(n => !written.has(n)).map(n => `${file}: ${n} が載っていない`),
-      ...[...written].filter(n => !actual.has(n)).map(n => `${file}: ${n} は schedule.json にない`),
-      ...values
-        .filter(v => /^(graph-and-loops|memory)\//.test(v) && !existsSync(join(root, v)))
-        .map(v => `${file}: ${v} がない`),
+      ...[...written].filter(n => !actual.has(n)).map(n => `${file}: ${n} は動く時刻がない（schedule）`),
+      ...values.filter(v => /^(loops|memory)\//.test(v) && !existsSync(join(root, v))).map(v => `${file}: ${v} がない`),
     ]
   })
 }

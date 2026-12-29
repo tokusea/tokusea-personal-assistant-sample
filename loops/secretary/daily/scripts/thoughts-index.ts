@@ -1,5 +1,5 @@
 // thoughts/index.md を作り直す。考えのファイル（thoughts/ 直下）を読み、原文の数と最初〜最新から「繰り返し出る考え」を並べる。
-// 使い方: bun graph-and-loops/secretary/memory/thoughts-index.ts
+// 使い方: bun loops/secretary/daily/scripts/thoughts-index.ts
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const dir = 'thoughts'
@@ -27,7 +27,7 @@ const out = [
   '',
   'オーナーが Slack と `notes/` に書いた考えを、1つ1ファイルで置いている。強さのラベルは付けず、何度・どれだけの期間にわたって出たかで見る。書き方は [README.md](README.md)。',
   '',
-  'このファイルは `bun graph-and-loops/secretary/memory/thoughts-index.ts` が作る。手で直さない。',
+  'このファイルは `bun loops/secretary/daily/scripts/thoughts-index.ts` が作る。手で直さない。',
   '',
   '## 入口',
   '',

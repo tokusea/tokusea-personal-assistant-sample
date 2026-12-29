@@ -4,7 +4,7 @@ Slack や LINE で話しかけると、手元の Mac の Claude Code が仕事�
 
 頼まれたことをするだけでなく、決めた時刻に自分で動き、結果を採点して次の手を変え、人・会社・考えを覚えていきます。Claude のサブスク（Pro/Max）でログインした、ふつうの `claude` をそのまま使います。
 
-[はじめかた](#はじめかた) ・ [使い方](#使い方) ・ [グラフとループ](#グラフとループ) ・ [覚えていく記録](#覚えていく記録) ・ [仕組み](#仕組み) ・ [注意](#注意)
+[はじめかた](#はじめかた) ・ [使い方](#使い方) ・ [ループ](#ループ) ・ [覚えていく記録](#覚えていく記録) ・ [仕組み](#仕組み) ・ [注意](#注意)
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
     you <-->|"トーク"| line["LINE 公式アカウント"]
     slack <--> bridge["bridge<br/>Mac に常駐"]
     line <--> bridge
-    clock["定期実行<br/>graph-and-loops"] --> bridge
+    clock["定期実行<br/>loops"] --> bridge
     bridge <-->|"スレッドごとに1つ"| claude["Claude Code"]
     claude <--> memory[("記録<br/>memory・people・thoughts など")]
     claude --> repos["仕事のリポジトリ"]
@@ -25,8 +25,8 @@ flowchart LR
 | --- | --- | --- |
 | 💬 | Slack のスレッドで仕事を頼む。続きは同じスレッドに書くだけ | `bridge/` |
 | 📱 | 外出先から LINE で頼む。写真やファイルも送れる（任意） | `bridge/line/` |
-| ⏰ | 決めた時刻に自分で動き、結果を Slack に出す | `graph-and-loops/` |
-| 🔁 | 事業の数字を見て施策を進め、別のエージェントが採点し、次の手を変える | `graph-and-loops/` |
+| ⏰ | 決めた時刻に自分で動き、結果を Slack に出す | `loops/` |
+| 🔁 | 事業の数字を見て施策を進め、別のエージェントが採点し、次の手を変える | `loops/` |
 | 🧠 | 好み・決めたこと・人・会社・考えを、Git のファイルとして覚える | `memory/` など |
 | 🌐 | Chrome を操作する。同じサイトを同時に触らないよう順番を取る | `bridge/core/chrome.ts` |
 
@@ -78,9 +78,9 @@ my-agent     PR を出しました。https://github.com/…
 
 1. `CLAUDE.md` の `<エージェント名>`、`memory/index.md` のプロフィールと好み（`<...>` の所）
 2. `bridge/slack-manifest.yaml` のアプリ名（`my-agent`）。変えたら `bridge/restart.sh` のコマンド名と `CLAUDE.md` の `my-agent` も揃える
-3. `graph-and-loops/_config.json` の `channel`（通知を出すチャンネル ID）と、`graph-and-loops/secretary/` の手順の `<...>`
+3. `loops/_config.json` の `channel`（通知を出すチャンネル ID）と、`loops/secretary/` の手順の `<...>`
 4. `repos.json`（仕事のリポジトリ。なければ `repos` を空に）
-5. `graph-and-loops/sample-site/` を写して、自分の事業のグラフを1枚作る（見本は消してよい）
+5. `loops/sample-site/` を写して、自分の事業のループを1つ作る（見本は消してよい）
 6. `.claude/settings.json` の `permissions`（自動で許可したいコマンド）
 
 ### LINE でも使えるようにする（任意）
@@ -117,24 +117,24 @@ my-agent     PR を出しました。https://github.com/…
 - LINE：そのまま話しかける（グループではメンションする）。「リセット」で新しい会話、「止めて」で停止。写真・ファイルも送れる。許可ボタンは出ないので、許可の要る操作は断られる。使う操作は先に `.claude/settings.json` で許可しておくか、Slack で頼む
 - 様子を見る: `my-agent attach`（bridge のログが見える。抜けるのは `Ctrl-b d`）
 - 再起動: `my-agent`（止める → 起動） / `my-agent -a`（起動後そのまま tmux につなぐ）
-- 作業が終わってから再起動: `bridge/restart-when-idle.sh`（bridge の下の `claude -p` がなくなるまで待ってから再起動。最大2時間）。Slack から動くセッションは、bridge を変えたらこれを使う
+- 作業が終わってから再起動: `bridge/restart-when-idle.sh`（bridge の下の `claude -p` と定期実行のコマンドがなくなるまで待ってから再起動。最大2時間）。Slack から動くセッションは、bridge を変えたらこれを使う
 - 止める: `tmux kill-session -t claude-slack`
 
-## グラフとループ
+## ループ
 
-仕事を「やって終わり」にせず、ゴールへ向けて回り続ける形にする考え方です。書き方は `graph-and-loops/README.md`。
+仕事を「やって終わり」にせず、1つの数字を良くするために回し続ける考え方です。書き方は `loops/README.md`。
 
-- グラフ：事業のゴール1つと、そこへ向かうループの設計図（`graph.yml`）。人が読んで直すのはまずここ
-- ループ：数字を見る → 施策を1つ進める → 作った側とは別のエージェントが採点する → 結果で次の手を変える
-- 人の承認で止める所（`approve`）と、本番に出す人（`release`）も、グラフに書く
-- 見本は `sample-site/`（架空の通販サイトの SEO。例の数字が入った台帳つき）、動く例は夜のループ `secretary/daily/`（その日のログ → 人のページ → メモリと考え → 点検 → 直す → 決められないことを聞く）
+- 1本のループは、1つの数字を良くする。数字を見る → 施策を1つ進める → 作った側とは別のエージェントが採点する → 結果で次の手を変える
+- 目的・見る数字・守ること・人の承認で止める所（`approve`）・採点（`judge`）・結果ごとの次の手（`on_result`）・動く時刻を、`loop.yml` 1つに書く。人が読んで直すのはまずここ
+- 進め方の決まりは `手順.md`、試すことは `施策.md`、数字と学びは `台帳.md`。形は `bun loops/lint.ts` が確かめる
+- 見本は `sample-site/`（架空の通販サイトの SEO。例の数字が入った施策と台帳つき）、使っている例は夜のループ `secretary/daily/`（その日のログ → 人のページ → メモリと考え → 点検 → 直す → 決められないことを聞く。見つかった食い違いの数を毎晩残す）
 
 ```mermaid
 flowchart TB
     see["数字を見る"] --> pick["施策を1つ選ぶ"]
     pick --> ok{"人の承認<br/>approve"}
     ok --> make["実装する"]
-    make --> rel["本番に出す<br/>release"]
+    make --> rel["本番に出す"]
     rel --> judge["別のエージェントが採点<br/>judge"]
     judge -->|"効いた"| wide["広げる"]
     judge -->|"効かない・判断できない"| back["広げずに次へ"]
@@ -142,28 +142,26 @@ flowchart TB
     back --> see
 ```
 
-`graph.yml` は、たとえばこう書きます。
+`loop.yml` は、たとえばこう書きます。
 
 ```yaml
-goal: 検索から来た人の購入を増やす
-
 loops:
-  seo:
+  検索から来る人を増やす:
+    what: 検索の数字を見て SEO の施策を1つ進め、判定の日が来た施策を採点する
     job: sample-site/seo
+    schedule: { days: [mon], window: ["09:00", "10:00"] }
     score: 対象のページの、検索からのクリック数（28日）
-    steps:
-      - do: 伸びしろの大きいページか語を探し、施策を1つ選ぶ
-      - approve: オーナー
-        when: 新しい種類のページを作るとき
-      - do: 実装して PR を出す
-      - release: オーナー
-      - judge: graph-and-loops/sample-site/seo/採点.md
-        after: 公開から4週で中間、最長8週
+    guard: クリックが3割以上落ちた週が2回続いたら、判定を待たずに戻す
+    approve:
+      オーナー: 新しい種類のページ、ページの削除、本番への公開
+    judge: { by: loops/sample-site/seo/作業/採点.md, after: 公開から4週で中間、最長8週 }
     on_result:
       効いた: 同じ作りのページに広げる
       効かない: 戻して、次の施策へ
       判断できない: 広げずに、次の施策へ
 ```
+
+止めておくときは `stopped: <理由>` を書きます。
 
 ## 覚えていく記録
 
@@ -193,14 +191,16 @@ flowchart TB
 
 ## 定期実行
 
-事業ごとに `graph-and-loops/<事業>/` のフォルダを作り、`schedule.json` に「いつ動かすか」を書くと、bridge が毎日決まった時間帯のランダムな時刻に始めます。書き方は `graph-and-loops/README.md`。
+事業ごとに `loops/<事業>/` のフォルダを作り、`loop.yml` の `schedule` に「いつ動かすか」を書くと、bridge が毎日決まった時間帯のランダムな時刻に始めます。書き方は `loops/README.md`。
 
 - 一覧は `bun bridge/tools/jobs.ts`（次の予定時刻・前回の結果・設定の書き間違い）
-- 時刻になると、bot が `channel` に「⏰ 定期実行: …」と投稿し、そのスレッドで `prompt`（＋`graph-and-loops/_config.json` の `note`）を実行します。返信すれば続きを話せます
+- 時刻になると、`手順.md` を読んで動き、返答があるときだけ `channel` に投稿します。その投稿に返信すれば続きを話せます
+- 送信や公開の前に止めたいときは、どこで止まって誰の OK を待つかを、その仕事の手順に書きます（自動で付く注意はありません）
 - `command` を書くと、Claude を立てずにコマンドを動かします（失敗したときだけ知らせる）
-- 定期実行の `prompt` は1つずつ順番に動きます。Chrome の順番待ちに入ったら、待たずに次のジョブへ進みます
-- 1回だけの予定は `graph-and-loops/oneshot/schedule.json` に `dates` を付けて書きます。日付が過ぎたものは自動で消えます
-- `schedule.json` は毎回読み直すので、変えても bridge の再起動は要りません
+- Claude が動く仕事は1つずつ順番に動きます。Chrome の順番待ちに入ったら、待たずに次のジョブへ進みます
+- 1回だけの予定は `loops/oneshot/schedule.json` に `dates` を付けて書きます。日付が過ぎたものは自動で消えます
+- bridge の再起動で途切れた回は、起動したあとに1回だけ自動でやり直し、`channel` に知らせます（Claude の仕事は続きから、`command` は最初から）
+- `loop.yml` と `schedule.json` は毎回読み直すので、変えても bridge の再起動は要りません
 - 最初から入っている仕事：`secretary/usage-report`（毎晩、Claude の利用状況を投稿）、`secretary/daily`（夜のループ。材料を自分に合わせてから動かすので止めてある）、`sample-site/seo`（SEO の見本。止めてある）
 
 ## 仕組み
@@ -241,7 +241,7 @@ tokusea-personal-assistant-sample/
 ├── thoughts/          ← オーナーの考え（1つ1ファイル）
 ├── meetings/ transcripts/ companies/ people/ daily/ notes/  ← 会議メモ・書き起こし・会社・人・日々のログ・手書きメモ（決まりは各 README.md）
 ├── .claude/           ← settings.json（フック）、hooks/（仕事のリポジトリのフックを呼ぶ）、skills/（スキル）
-├── graph-and-loops/   ← 事業ごとのグラフ（graph.yml）と、定期実行のジョブ（schedule.json）
+├── loops/             ← 事業ごとのループと定期実行（loop.yml）、形の検査（lint.ts）、ひな形作り（new.ts）
 ├── bridge/            ← Slack とつなぐコード（start.sh, restart.sh, .env）
 │   ├── main.ts        ← 入口。下の部品をつなぐ
 │   ├── config.ts      ← パスと .env の設定
@@ -265,13 +265,14 @@ tokusea-personal-assistant-sample/
 ## Claude の利用状況
 
 - bridge は、セッションごとの利用上限の状態（5時間枠・7日枠の利用率とリセット時刻）と、トークン数・API 換算の金額を `bridge/.run/usage.jsonl` に残します（90日で消える）
-- 5時間枠が 80%、7日枠が 50%・80% を超えたとき、または上限に当たったときは、`graph-and-loops/_config.json` の `channel` に知らせます
+- 5時間枠が 80%、7日枠が 50%・80% を超えたとき、または上限に当たったときは、`loops/_config.json` の `channel` に知らせます
 - 上限に当たって止まったターンは、リセットの2分後に同じセッションで自動で続けます（続けて3回当たったらやめる）
-- 手で見るときは `bun graph-and-loops/secretary/usage-report/run.ts --dry-run`
+- 手で見るときは `bun loops/secretary/usage-report/scripts/run.ts --dry-run`
 
 ## lint
 
 - Claude がファイルを書き換えるたびに、フック（`bridge/tools/lint-hook.ts`）がそのファイルに lint をかけます。`.ts`・`.json` は Biome（`biome.json`）、`.md` は markdownlint-cli2（`.markdownlint-cli2.jsonc`）
+- `loops/` のファイルは、続けて `loops/lint.ts` でフォルダの形・見出し・長さ・リンクも確かめます。`git push` の前にも動き、違反があれば止まります
 - まとめてかけるときは `cd bridge && bun run lint`
 
 ## 注意
@@ -284,7 +285,7 @@ tokusea-personal-assistant-sample/
 - `SLACK_PUBLIC_CHANNELS` に入れたチャンネルでは、許可リスト外の人の投稿にも反応します（@メンションか、セッションのあるスレッドへの返信）。本文の頭に依頼した人の名前が付きます。ツール実行の承認は許可リストの人だけです
 - `SLACK_THREAD_GUESTS`（`<チャンネルID>:<ユーザーID>` のカンマ区切り）に入れた人は、そのチャンネルのセッションのあるスレッドでだけ反応します
 - `start.sh` は `caffeinate` でスリープを防止します
-- bridge を再起動すると、そのとき走っているセッションも止まります（同じスレッドに書けば続きから再開できます）
+- bridge を再起動すると、そのとき走っているセッションも止まります（同じスレッドに書けば続きから再開できます。定期実行は、起動したあとに自動で1回やり直します）
 - 仕事のリポジトリのフック（`.claude/settings.json`）は効きません（`pre-push.sh`・`post-edit.sh` だけ `.claude/hooks/repo-hook.sh` が呼ぶ）
 - `bridge/.env` には秘密情報が入るので commit しないこと（`.gitignore` 済み）。このリポジトリには会議や人の記録がたまるので、private にしてください
 

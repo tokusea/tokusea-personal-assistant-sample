@@ -9,7 +9,7 @@
       "!**/node_modules",
       "!bridge/threads.json",
       "!bridge/.run",
-      "!graph-and-loops/**/data",
+      "!loops/**/data",
       "!.obsidian"
     ],
     "maxSize": 33554432

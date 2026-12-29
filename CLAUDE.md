@@ -61,7 +61,7 @@ Slack から話しかけられる常駐エージェントのリポジトリ。Sl
 - `CLAUDE.md` には、このリポジトリで作業する Claude が守ることだけを書く。人向けの説明は `README.md`、作業ごとの手順はそのフォルダの `README.md` に書く
 - `bridge/` のコードや `bridge/.env` を変えたら、コミットのあと `bridge/restart-when-idle.sh` を実行して再起動を仕込み、返答にそう書く（`my-agent` を直接叩くと自分も止まるので叩かない）
 - 変更したら、確認を待たずにコミットして push まで行う
-    - `graph-and-loops/` の設計（`graph.yml`・`schedule.json`・手順・採点）も同じ。なぜそうするかをコミットメッセージに書く（`graph-and-loops/README.md` の「設計を変えるとき」）
+    - `loops/` の設計（`loop.yml`・手順・採点）も同じ。なぜそうするかをコミットメッセージに書く（`loops/README.md` の「設計を変えるとき」）
 - `bridge/.env` と `bridge/threads.json` はコミットしない
 
 ## フォルダごとの決まり
@@ -73,7 +73,7 @@ Slack から話しかけられる常駐エージェントのリポジトリ。Sl
 - `daily/`（その日のログ）
 - `notes/`（オーナーが手で書くメモ。中身は頼まれたときだけ書き換える）
 - `thoughts/`（オーナーの考え。1つ1ファイルで平らに置く。探すときは `thoughts/index.md` から）
-- `graph-and-loops/`（事業ごとのグラフと、定期実行のジョブ）
+- `loops/`（事業ごとのループと、定期実行のジョブ）
 
 ## 仕事のリポジトリの扱い
 

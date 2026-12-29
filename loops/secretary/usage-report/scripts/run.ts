@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Daily report of the Claude usage limits, posted to the notify channel
- * (`channel` in graph-and-loops/_config.json). Run by the scheduler (graph-and-loops/secretary/schedule.json).
+ * (`channel` in loops/_config.json). Run by the scheduler (loops/secretary/loop.yml).
  *
- *   bun graph-and-loops/secretary/usage-report/run.ts [--dry-run]
+ *   bun loops/secretary/usage-report/scripts/run.ts [--dry-run]
  *
  * Reads .run/usage.jsonl (written by core/usage.ts) for today, and asks for
  * the current state once with a tiny Haiku call so the numbers are fresh even
@@ -14,7 +14,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { notifyChannel, SLACK_BOT_TOKEN } from '../../../bridge/config.ts'
+import { notifyChannel, SLACK_BOT_TOKEN } from '../../../../bridge/config.ts'
 import {
   type LimitInfo,
   type LimitWindow,
@@ -23,8 +23,8 @@ import {
   USAGE_FILE,
   windowLabel,
   windowsOf,
-} from '../../../bridge/core/usage.ts'
-import { DB_PATH, openDb } from '../../../bridge/slack/channels.ts'
+} from '../../../../bridge/core/usage.ts'
+import { DB_PATH, openDb } from '../../../../bridge/slack/channels.ts'
 
 const KEEP_DAYS = 90
 const TOP = 3
