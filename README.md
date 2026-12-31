@@ -1,6 +1,6 @@
 # tokusea-personal-assistant-sample
 
-Slack や LINE で話しかけると、手元の Mac の Claude Code が仕事をする「常駐エージェント」の見本です。ふだん使っているものから、基盤の部分だけを取り出しました。
+Slack や LINE で話しかけると、手元の Mac の Claude Code が仕事をする「常駐エージェント」のサンプルです。ふだん使っているものから、基盤の部分だけを取り出しました。
 
 頼まれたことをするだけでなく、決めた時刻に自分で動き、結果を採点して次の手を変え、人・会社・考えを覚えていきます。Claude のサブスク（Pro/Max）でログインした、ふつうの `claude` をそのまま使います。
 
@@ -21,7 +21,7 @@ flowchart LR
 
 ## できること
 
-| | できること | 置き場 |
+| | できること | 保存先 |
 | --- | --- | --- |
 | 💬 | Slack のスレッドで仕事を頼む。続きは同じスレッドに書くだけ | `bridge/` |
 | 📱 | 外出先から LINE で頼む。写真やファイルも送れる（任意） | `bridge/line/` |
@@ -80,7 +80,7 @@ my-agent     PR を出しました。https://github.com/…
 2. `bridge/slack-manifest.yaml` のアプリ名（`my-agent`）。変えたら `bridge/restart.sh` のコマンド名と `CLAUDE.md` の `my-agent` も揃える
 3. `loops/_config.json` の `channel`（通知を出すチャンネル ID）と、`loops/secretary/` の手順の `<...>`
 4. `repos.json`（仕事のリポジトリ。なければ `repos` を空に）
-5. `loops/sample-site/` を写して、自分の事業のループを1つ作る（見本は消してよい）
+5. `loops/sample-site/` をコピーして、自分の事業のループを1つ作る（サンプルは消してよい）
 6. `.claude/settings.json` の `permissions`（自動で許可したいコマンド）
 
 ### LINE でも使えるようにする（任意）
@@ -101,7 +101,7 @@ my-agent     PR を出しました。https://github.com/…
 チームで使うチャンネルなど、自分の記録を見せずに動かしたいときに使います。
 
 1. そのチャンネル用のリポジトリを、`../team-bot` のように隣に clone する
-2. `workspaces.json` にチャンネル ID・`dir`・`prompt` を書く（決まりの見本は `bridge/prompts/workspace.md`）
+2. `workspaces.json` にチャンネル ID・`dir`・`prompt` を書く（決まりのサンプルは `bridge/prompts/workspace.md`）
 3. 許可リスト外の人にも使わせるなら、`.env` の `SLACK_PUBLIC_CHANNELS` に入れる
 
 ## 使い方
@@ -126,8 +126,8 @@ my-agent     PR を出しました。https://github.com/…
 
 - 1本のループは、1つの数字を良くする。数字を見る → 施策を1つ進める → 作った側とは別のエージェントが採点する → 結果で次の手を変える
 - 目的・見る数字・守ること・人の承認で止める所（`approve`）・採点（`judge`）・結果ごとの次の手（`on_result`）・動く時刻を、`loop.yml` 1つに書く。人が読んで直すのはまずここ
-- 進め方の決まりは `手順.md`、試すことは `施策.md`、数字と学びは `台帳.md`。形は `bun loops/lint.ts` が確かめる
-- 見本は `sample-site/`（架空の通販サイトの SEO。例の数字が入った施策と台帳つき）、使っている例は夜のループ `secretary/daily/`（その日のログ → 人のページ → メモリと考え → 点検 → 直す → 決められないことを聞く。見つかった食い違いの数を毎晩残す）
+- 進め方の決まりは `手順.md`、試すことは `施策.md`、数字と学びは `台帳.md`。形は `bun loops/lint.ts` が確認する
+- サンプルは `sample-site/`（架空の通販サイトの SEO。例の数字が入った施策と台帳つき）、使っている例は夜のループ `secretary/daily/`（その日のログ → 人のページ → メモリと考え → 点検 → 直す → 決められないことを聞く。見つかった食い違いの数を毎晩残す）
 
 ```mermaid
 flowchart TB
@@ -201,7 +201,7 @@ flowchart TB
 - 1回だけの予定は `loops/oneshot/schedule.json` に `dates` を付けて書きます。日付が過ぎたものは自動で消えます
 - bridge の再起動で途切れた回は、起動したあとに1回だけ自動でやり直し、`channel` に知らせます（Claude の仕事は続きから、`command` は最初から）
 - `loop.yml` と `schedule.json` は毎回読み直すので、変えても bridge の再起動は要りません
-- 最初から入っている仕事：`secretary/usage-report`（毎晩、Claude の利用状況を投稿）、`secretary/daily`（夜のループ。材料を自分に合わせてから動かすので止めてある）、`sample-site/seo`（SEO の見本。止めてある）
+- 最初から入っている仕事：`secretary/usage-report`（毎晩、Claude の利用状況を投稿）、`secretary/daily`（夜のループ。材料を自分に合わせてから動かすので止めてある）、`sample-site/seo`（SEO のサンプル。止めてある）
 
 ## 仕組み
 
@@ -229,7 +229,7 @@ sequenceDiagram
 - スレッド同士は並行して動きます。同じスレッドのメッセージは1件ずつ順番に流します
 - Chrome の同じサイトは、1つのセッションしか同時に操作できません（違うサイトなら並べて動けます）。Chrome のツールを使う直前に、フック（`bridge/tools/chrome-lock.ts`）が bridge に順番を取りにいき、別のスレッドが同じサイトを使っていれば、その返答が終わるまで待ちます
 - セッションには MCP サーバー（`bridge/tools/worker-mcp.ts`）が付き、`mcp__slack__reply`（途中経過）・`send_file`（ファイル）・`ask_bot`（別の Slack ボットに頼む）が使えます
-- LINE のトークも同じ仕組みで動きます。受け口（webhook）は bridge が ngrok で公開し、LINE の署名が合うものだけを受け取ります
+- LINE のトークも同じ仕組みで動きます。エンドポイント（webhook）は bridge が ngrok で公開し、LINE の署名が合うものだけを受け取ります
 
 ## 構成
 
@@ -272,7 +272,7 @@ tokusea-personal-assistant-sample/
 ## lint
 
 - Claude がファイルを書き換えるたびに、フック（`bridge/tools/lint-hook.ts`）がそのファイルに lint をかけます。`.ts`・`.json` は Biome（`biome.json`）、`.md` は markdownlint-cli2（`.markdownlint-cli2.jsonc`）
-- `loops/` のファイルは、続けて `loops/lint.ts` でフォルダの形・見出し・長さ・リンクも確かめます。`git push` の前にも動き、違反があれば止まります
+- `loops/` のファイルは、続けて `loops/lint.ts` でフォルダの形・見出し・長さ・リンクも確認します。`git push` の前にも動き、違反があれば止まります
 - まとめてかけるときは `cd bridge && bun run lint`
 
 ## 注意

@@ -23,6 +23,11 @@ bridge は、ボットを招待したチャンネルの投稿を全員分記録�
 - `bun bridge/tools/channel-log.ts thread <#名前> <thread_ts>`：1つのスレッドの全体
 - `bun bridge/tools/channel-log.ts search <語...> [--channel <#名前>] [--days N]`：全文検索（語はすべて含むものを探す。言い回しを変えて何度か引く）
 
+## 文章の用語を点検する
+
+- `bun bridge/tools/word-check.ts <ファイル>`：`memory/0_general/日本語の書き方.md` の用語と、100字を超える文を拾う
+- `bun bridge/tools/word-check.ts posts <ボットの表示名> <チャンネルID> --days 7`：ボットの投稿のうち、候補のある件数を数える
+
 ## 記録にないチャンネルを読む（ユーザートークン）
 
 ボットを招待していないチャンネルでも、オーナーが入っていれば `bridge/.env` の `SLACK_USER_TOKEN` で読める（読むだけ。DM は `search` でだけ見える）。Slack の URL を貼られたら、まずこれで読む。
